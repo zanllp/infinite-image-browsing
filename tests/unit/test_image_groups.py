@@ -549,6 +549,9 @@ class RoutesTest(_ApiCase):
 
         near = self.groups("near", threshold=8)
         self.assertEqual((near["threshold"], near["group_count"], near["image_count"]), (8, 1, 3))
+        # without a kind the request is a near request
+        default = self.client.post(DB_API + "/image_groups", json={}).json()
+        self.assertEqual((default["kind"], default["groups"]), ("near", near["groups"]))
         g = near["groups"][0]
         self.assertEqual((g["id"], g["size"]), (f"near:{ids['a']}", 3))
         self.assertEqual({i["id"] for i in g["images"]}, {ids["a"], ids["a_bmp"], ids["a_noisy"]})

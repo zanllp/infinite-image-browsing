@@ -247,7 +247,7 @@ Tag-based search.
 ```
 
 ### Image groups (pixel and near duplicates)
-Groups of images with identical pixels (`pixel`) or visually near-identical ones (`near`, perceptual hash). A background job hashes the images that have no current hash yet and compares each new or changed image with the others; the pairs of near images are stored, and the groups are built from the stored hashes and pairs without comparing anything. Needs numpy (otherwise 500).
+Groups of visually near-identical images (`near`, perceptual hash) or ones with identical pixels (`pixel`). A background job hashes the images that have no current hash yet and compares each new or changed image with the others; the pairs of near images are stored, and the groups are built from the stored hashes and pairs without comparing anything. Needs numpy (otherwise 500).
 
 #### GET /db/image_groups_state
 **Response:**
@@ -282,9 +282,9 @@ Stop a job: no new batches start, running ones finish and what is written stays 
 #### POST /db/image_groups
 **Request body:**
 ```json
-{ "kind": "pixel|near", "threshold": 8, "min_size": 2, "offset": 0, "limit": 200 }
+{ "kind": "near|pixel", "threshold": 8, "min_size": 2, "offset": 0, "limit": 200 }
 ```
-`threshold` (near only, Hamming distance of the 64 bit hashes) is clamped to 0..12, `limit` to 1..1000.
+`kind` defaults to `near`. `threshold` (near only, Hamming distance of the 64 bit hashes) is clamped to 0..12, `limit` to 1..1000.
 
 **Response:**
 ```json

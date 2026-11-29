@@ -93,8 +93,8 @@ If you would like to support more software, please refer to: [parsers](https://g
 ### 🧬 Duplicate Images
 Find duplicate and near-duplicate images by their content, independent of file names and metadata.
 
-- **Pixel duplicates**: images with identical pixels, even if the file name, the encoding, or the metadata differ
 - **Near duplicates**: images that look almost the same (re-encoded, resized, slightly edited); a threshold sets how similar they must be
+- **Pixel duplicates**: images with identical pixels, even if the file name, the encoding, or the metadata differ
 - **Folder-style tiles**: each group is a tile with a thumbnail mosaic; a click opens the group in the grid, where you select, tag, and delete as usual
 - **Incremental background job**: image hashes are computed and compared only for new and changed images, with progress and a cancel button; the view starts the job when you open it
 
@@ -260,12 +260,12 @@ https://github.com/user-attachments/assets/c1279556-d255-4e71-b230-48523a4859bf
 
 <img width="800" alt="Duplicate Images" src="docs/imgs/duplicate-images.png" />
 
-Groups of **pixel duplicates** and **near duplicates**, computed from the image content. Open it from the startup page (**Duplicate Images**).
+Groups of **near duplicates** and **pixel duplicates**, computed from the image content. Open it from the startup page (**Duplicate Images**).
 
 ### How to Use
 
 1. Open **“Duplicate Images”** from the startup page. If images have not been hashed yet, the view starts a background job and shows its progress (**Cancel** stops it, finished work is kept).
-2. Switch between **Pixel duplicates** and **Near duplicates**. For near duplicates, the **Threshold** (0–12, default 8) sets how similar images must be: `0` means "looks identical", higher values also group merely similar images, and from about 10 on similar images start to chain into large groups.
+2. The view opens on **Near duplicates**; switch to **Pixel duplicates** for identical pixels. For near duplicates, the **Threshold** (0–12, default 8) sets how similar images must be: `0` means "looks identical", higher values also group merely similar images, and from about 10 on similar images start to chain into large groups.
 3. Each tile shows a group with its number of images (and, for near duplicates, the largest distance between two members). Click it to open the group in the grid: images are ordered by similarity, the most typical one first. Select, tag, or delete there as usual.
 4. **Refresh** reloads the groups; **Compute missing** hashes the images that are not hashed yet and compares the new ones.
 
@@ -290,7 +290,7 @@ All routes are below `/infinite_image_browsing/db/`.
 - **State**: `GET image_groups_state` returns `total`, `hashed`, `failed`, `pending`, `skipped`, `unpaired` (hashed images not compared yet), `version` and the running `job`
 - **Start / cancel the job**: `POST image_groups_job_start` (returns `job_id`, joins a running job) and `POST image_groups_job_cancel`; both need write permission
 - **Job status**: `GET image_groups_job_status?job_id=...` (`queued`, `running`, `done`, `cancelled`, `error`, with `phase` (`hashing` or `pairing`), `done`, `total`, `pair_done`, `pair_total`, `skipped`)
-- **Groups**: `POST image_groups` with `kind` (`pixel` or `near`), `threshold`, `min_size`, `offset`, and `limit` (at most 1000); each group has `id`, `size`, `max_distance`, the first four file infos in `images`, and all paths in `paths`. Continue with `next_offset` while `has_more` is true.
+- **Groups**: `POST image_groups` with `kind` (`near`, the default, or `pixel`), `threshold`, `min_size`, `offset`, and `limit` (at most 1000); each group has `id`, `size`, `max_distance`, the first four file infos in `images`, and all paths in `paths`. Continue with `next_offset` while `has_more` is true.
 
 ## Natural Language Categorization & Search (Experimental)
 

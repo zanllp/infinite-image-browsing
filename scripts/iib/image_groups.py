@@ -500,7 +500,7 @@ def compute_groups(
 
 
 class ImageGroupsReq(BaseModel):
-    kind: str = "pixel"
+    kind: str = "near"
     threshold: int = 8
     min_size: int = 2
     offset: int = 0

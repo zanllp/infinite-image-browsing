@@ -2,8 +2,8 @@
 # English
 
 ## 2026-11-27
-### ✨ Image groups: find pixel duplicates and near duplicates
-A new view groups images that are the same picture: identical pixels (even with another file name, metadata or encoding) and near duplicates (resized, re-encoded or slightly edited copies).
+### ✨ Image groups: find near duplicates and pixel duplicates
+A new view groups images that are the same picture: near duplicates (resized, re-encoded or slightly edited copies) and identical pixels (even with another file name, metadata or encoding). It opens on the near duplicates.
 - A background job computes one hash per image when the view is opened and only for new or changed images, in a few threads (`IIB_IMAGE_HASH_THREADS`, default 3, at most 8). The job can be cancelled; what is written stays. Each hash costs about 1.1 KB in the database.
 - Pixel duplicates compare decoded pixels; the EXIF orientation is ignored, so a rotated copy is a different image. Near duplicates use a perceptual hash and a distance threshold of 0 to 12; plain-colour images take no part in near groups.
 - The pairs of near images (up to the largest threshold) are stored in the database, and only new or changed images are compared with the others. Reopening the view, also after a restart, reads the stored pairs and compares nothing; comparing all images of a library once takes roughly 40 s for 140000 images.
@@ -959,8 +959,8 @@ Triggered under the same circumstances as above, there will be a button to updat
 # 中文
 
 ## 2026-11-27
-### ✨ 图片分组：查找像素重复与近似重复
-新增视图，把同一张图的不同副本归为一组：像素完全相同的图片（即使文件名、元数据或编码不同），以及近似重复的图片（缩放、重新编码或轻微修改的副本）。
+### ✨ 图片分组：查找近似重复与像素重复
+新增视图，把同一张图的不同副本归为一组：近似重复的图片（缩放、重新编码或轻微修改的副本），以及像素完全相同的图片（即使文件名、元数据或编码不同）。视图默认打开近似重复。
 - 打开视图时由后台任务为新增或变更的图片各计算一个哈希，使用少量线程（`IIB_IMAGE_HASH_THREADS`，默认 3，最多 8）。任务可以取消，已写入的结果会保留。每个哈希在数据库中约占 1.1 KB。
 - 像素重复比较解码后的像素；EXIF 方向会被忽略，因此旋转过的副本视为不同图片。近似重复使用感知哈希，距离阈值 0 到 12；纯色图片不参与近似分组。
 - 近似图片对（直至最大阈值）保存在数据库中，只有新增或已修改的图片才与其他图片比较。再次打开视图（包括重启之后）只读取已保存的图片对，不做任何比较；首次比较整个图库，14 万张图片约需 40 秒。

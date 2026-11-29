@@ -102,10 +102,10 @@ curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_job
   -H "Content-Type: application/json" -d '{}'
 # Returns: {"job_id": "abc123", "already_running": false}; poll image_groups_job_status until "done"
 
-# 2. List the groups ("pixel" for identical pixels, "near" for similar ones)
+# 2. List the groups ("near" for similar images, the default; "pixel" for identical pixels)
 curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups \
   -H "Content-Type: application/json" \
-  -d '{"kind": "pixel", "limit": 50}'
+  -d '{"kind": "near", "limit": 50}'
 # Response: {"groups": [{"id": "...", "size": 2, "paths": ["/a.png", "/b.png"]}], "has_more": false, ...}
 ```
 

@@ -37,7 +37,7 @@ const props = defineProps<{ tabIdx: number; paneIdx: number; paneKey?: string }>
 const g = useGlobalStore()
 
 // View state lives in this component; the pane stays mounted while the tab is open.
-const kind = ref<ImageGroupKind>('pixel')
+const kind = ref<ImageGroupKind>('near')
 const threshold = ref(DEFAULT_THRESHOLD)
 
 const state = ref<ImageGroupsStateResp | null>(null)
@@ -365,8 +365,8 @@ const cellWidth = computed(() => Math.max(120, Math.min(480, Number(g.defaultGri
           <span>{{ $t('imageGroups') }}</span>
         </div>
         <a-radio-group v-model:value="kind" button-style="solid" data-testid="kind">
-          <a-radio-button value="pixel">{{ $t('imageGroupsKindPixel') }}</a-radio-button>
           <a-radio-button value="near">{{ $t('imageGroupsKindNear') }}</a-radio-button>
+          <a-radio-button value="pixel">{{ $t('imageGroupsKindPixel') }}</a-radio-button>
         </a-radio-group>
         <div v-if="kind === 'near'" class="ig-threshold">
           <span class="ig-label">{{ $t('imageGroupsThreshold') }}</span>

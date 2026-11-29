@@ -187,7 +187,7 @@ curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/image_geninfo_batch
 
 ### Find Duplicate Images
 
-Groups of images with identical pixels (`pixel`) or visually near-identical ones (`near`), computed from hashes of the image content. Needs numpy. Details: [API Reference](references/api-reference.md#image-groups-pixel-and-near-duplicates).
+Groups of visually near-identical images (`near`, the default) or ones with identical pixels (`pixel`), computed from hashes of the image content. Needs numpy. Details: [API Reference](references/api-reference.md#image-groups-pixel-and-near-duplicates).
 
 ```bash
 # 1. Check how many images are hashed
