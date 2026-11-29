@@ -575,6 +575,10 @@ export interface ImageGroupsJobInfo {
 }
 
 export interface ImageGroupsJobStatusResp extends ImageGroupsJobInfo {
+  /** hashing: done / total count images hashed; pairing: pair_done / pair_total count images compared. */
+  phase: 'hashing' | 'pairing'
+  pair_done: number
+  pair_total: number
   /** Images the job could not read for a transient reason (not stored). */
   skipped: number
   error: string | null
@@ -587,6 +591,8 @@ export interface ImageGroupsStateResp {
   pending: number
   /** Images skipped in this server process (unreadable). */
   skipped: number
+  /** Hashed images not compared with the others yet (new or changed). */
+  unpaired: number
   /** Unreadable images with a saved error. */
   failed: number
   version: number
@@ -616,6 +622,7 @@ export interface ImageGroupsResp {
   has_more: boolean
   hashed: number
   pending: number
+  unpaired: number
   groups: ImageGroup[]
 }
 

@@ -23,7 +23,6 @@ import threading
 import time
 import unittest
 import warnings
-from collections import OrderedDict
 from contextlib import ExitStack, closing, contextmanager
 from unittest.mock import patch
 
@@ -123,6 +122,16 @@ def components(label):
     for i, l in enumerate(list(label)):
         comps.setdefault(l, []).append(i)
     return sorted(comps.values())
+
+
+def near_labels(arr, threshold, block_elems=1_000_000):
+    """Component labels from the pairs of close_pairs (i < j), as the groups are built from stored pairs."""
+    empty = np.empty(0, np.int64)
+    parts = [(empty, empty, empty)]
+    for _end, i, j, d in image_hash.close_pairs(arr, arr, 12, block_elems):
+        keep = j > i
+        parts.append((i[keep], j[keep], d[keep]))
+    return image_hash.components_from_edges(len(arr), tuple(np.concatenate(p) for p in zip(*parts)), threshold)
 
 
 def brute_components(hashes, threshold):
@@ -314,27 +323,36 @@ class HashProcedureTest(unittest.TestCase):
 
 
 class GroupingTest(unittest.TestCase):
-    def test_components_and_edges_match_brute_force_for_any_block_size(self):
+    def test_components_match_brute_force_for_any_block_size(self):
         hashes = clustered_hashes(1)
         arr = np.array(hashes, dtype=np.int64)
         expected = {t: brute_components(hashes, t) for t in range(13)}
         for block_elems in (1, 7, 1_000_000):
-            edges = image_hash.near_edges(arr, 12, block_elems=block_elems)
             for t in range(13):
-                self.assertEqual(components(image_hash.near_components(arr, t, block_elems)), expected[t], (t, block_elems))
-                self.assertEqual(components(image_hash.components_from_edges(len(arr), edges, t)), expected[t], t)
-        self.assertIsNone(image_hash.near_edges(arr, 12, max_edges=0))
+                self.assertEqual(components(near_labels(arr, t, block_elems)), expected[t], (t, block_elems))
+
+    def test_close_pairs_compare_new_rows_with_all_others_block_by_block(self):
+        arr = np.array(clustered_hashes(2), dtype=np.int64)
+        rows = arr[::5]
+        expected = {(i, j) for i, a in enumerate(rows.tolist()) for j, b in enumerate(arr.tolist()) if hamming(a, b) <= 6}
+        for block_elems in (1, 50, 1_000_000):
+            found, last = set(), 0
+            for end, i, j, d in image_hash.close_pairs(rows, arr, 6, block_elems):
+                self.assertTrue(last < end <= len(rows) and np.all(i < end) and np.all(i >= last))  # complete rows
+                self.assertTrue(all(hamming(int(rows[a]), int(arr[b])) == c for a, b, c in zip(i, j, d)))
+                found |= set(zip(i.tolist(), j.tolist()))
+                last = end
+            self.assertEqual((found, last), (expected, len(rows)), block_elems)
+        self.assertEqual(list(image_hash.close_pairs(rows[:0], arr, 6)), [])
 
     def test_degenerate_inputs_negative_hashes_and_chains(self):
-        self.assertEqual(image_hash.near_components(np.array([], dtype=np.int64), 8).tolist(), [])
-        self.assertEqual(image_hash.near_components(np.array([5], dtype=np.int64), 8).tolist(), [0])
-        self.assertEqual([(len(x), x.dtype) for x in image_hash.near_edges(np.array([5], dtype=np.int64), 12)],
-                         [(0, np.int32), (0, np.int32), (0, np.uint8)])
-        self.assertEqual(components(image_hash.near_components(np.array([-1, -1 ^ 1, 0], dtype=np.int64), 1)), [[0, 1], [2]])
+        self.assertEqual(near_labels(np.array([], dtype=np.int64), 8).tolist(), [])
+        self.assertEqual(near_labels(np.array([5], dtype=np.int64), 8).tolist(), [0])
+        self.assertEqual(components(near_labels(np.array([-1, -1 ^ 1, 0], dtype=np.int64), 1)), [[0, 1], [2]])
         # a chain a - b - c links a and c (8 apart) through b (4 from each)
         chain = np.array([0, 0b11111111, 0b1111], dtype=np.int64)
-        self.assertEqual(components(image_hash.near_components(chain, 4)), [[0, 1, 2]])
-        self.assertEqual(components(image_hash.near_components(chain, 3)), [[0], [1], [2]])
+        self.assertEqual(components(near_labels(chain, 4)), [[0, 1, 2]])
+        self.assertEqual(components(near_labels(chain, 3)), [[0], [1], [2]])
         self.assertEqual((image_hash.max_pairwise_distance(chain), image_hash.max_pairwise_distance(chain[:1])), (8, 0))
         self.assertEqual(sorted(image_hash.split_groups(np.array([0, 1, 0, 3, 1, 0, 6])).values()), [[0, 2, 5], [1, 4]])
         self.assertEqual(image_hash.split_groups(np.array([], dtype=np.int64)), {})
@@ -350,9 +368,9 @@ class GroupingTest(unittest.TestCase):
         self.assertEqual(image_hash.popcount64_swar(np.zeros((0,), dtype=np.uint64)).shape, (0,))
         # numpy before 2.0 (no bitwise_count): the same components and distances
         arr = np.array(clustered_hashes(6), dtype=np.int64)
-        labels = image_hash.near_components(arr, 4)
+        labels = near_labels(arr, 4)
         with patch.object(np, "bitwise_count", None, create=True):
-            self.assertTrue(np.array_equal(image_hash.near_components(arr, 4), labels))
+            self.assertTrue(np.array_equal(near_labels(arr, 4), labels))
             sub = [int(v) for v in arr[:40]]
             self.assertEqual(image_hash.max_pairwise_distance(arr[:40]), max(hamming(a, b) for a in sub for b in sub))
 
@@ -386,53 +404,6 @@ class GroupingTest(unittest.TestCase):
         self.assertTrue(np.all(np.diff(np.round(corr[order[1:]], 5)) <= 3e-5))
 
 
-class SingleFlightTest(unittest.TestCase):
-    def test_equal_requests_at_the_same_time_compute_once_and_share_an_error(self):
-        for outcome in ("value", "error"):
-            cache = OrderedDict()
-            gate = threading.Event()
-            waiting = threading.Semaphore(0)
-            calls, results = [], []
-
-            class Inflight(dict):
-                def get(self, key, default=None):
-                    found = super().get(key, default)
-                    if found is not None:
-                        waiting.release()  # this request waits for the one that computes
-                    return found
-
-            def compute():
-                calls.append(1)
-                gate.wait(10)
-                if outcome == "error":
-                    raise RuntimeError("boom")
-                return ["groups"]
-
-            def ask():
-                try:
-                    results.append(image_groups._single_flight(cache, 1, ("key",), compute))
-                except RuntimeError as e:
-                    results.append(str(e))
-
-            with patch.object(image_groups, "_INFLIGHT", Inflight()):
-                threads = [threading.Thread(target=ask) for _ in range(3)]
-                for t in threads:
-                    t.start()
-                for _ in range(2):
-                    self.assertTrue(waiting.acquire(timeout=10))
-                gate.set()
-                for t in threads:
-                    t.join()
-                self.assertEqual(image_groups._INFLIGHT, {})
-            self.assertEqual(len(calls), 1, outcome)
-            self.assertEqual(results, [["groups"]] * 3 if outcome == "value" else ["boom"] * 3)
-            self.assertEqual(list(cache), [("key",)] if outcome == "value" else [])  # an error is not cached
-        # the next request computes again; the cache keeps max_entries
-        self.assertEqual(image_groups._single_flight(cache, 1, ("key",), lambda: 1), 1)
-        self.assertEqual(image_groups._single_flight(cache, 1, ("other",), lambda: 2), 2)
-        self.assertEqual(list(cache), [("other",)])
-
-
 # ---------------------------------------------------------------- job, routes and database
 
 
@@ -449,11 +420,11 @@ class _ApiCase(unittest.TestCase):
     def setUp(self):
         self.conn = DataBase.get_conn()
         with closing(self.conn.cursor()) as cur:
-            for table in ("image_hash", "image_tag", "image"):
+            for table in ("image_hash_pair", "image_hash", "image_tag", "image"):
                 cur.execute(f"DELETE FROM {table}")
         self.conn.commit()
         image_groups._ACTIVE["job_id"] = None
-        for state in (image_groups._JOBS, image_groups._GROUPS, image_groups._EDGES, image_groups._SKIPPED):
+        for state in (image_groups._JOBS, image_groups._SKIPPED):
             state.clear()
         self.dir = tempfile.mkdtemp(dir=_TMP_ROOT)
         self.addCleanup(shutil.rmtree, self.dir, True)
@@ -546,10 +517,16 @@ class RoutesTest(_ApiCase):
         st = self.state()
         # videos and audio are not counted
         self.assertEqual(
-            st, {"total": 6, "hashed": 0, "failed": 0, "pending": 6, "skipped": 0, "version": image_groups.HASH_VERSION, "job": None}
+            st,
+            {"total": 6, "hashed": 0, "failed": 0, "pending": 6, "skipped": 0, "unpaired": 0,
+             "version": image_groups.HASH_VERSION, "job": None},
         )
         res = self.run_job()
-        self.assertEqual(res, {"job_id": res["job_id"], "status": "done", "done": 6, "total": 6, "error": None, "skipped": 0})
+        self.assertEqual(
+            res,
+            {"job_id": res["job_id"], "status": "done", "phase": "pairing", "done": 6, "total": 6, "pair_done": 5,
+             "pair_total": 5, "error": None, "skipped": 0},
+        )
         st = self.state()
         # the broken image is a known failure: neither hashed nor pending
         self.assertEqual((st["total"], st["hashed"], st["failed"], st["pending"], st["job"]), (6, 5, 1, 0, None))
@@ -560,7 +537,7 @@ class RoutesTest(_ApiCase):
         self.assertEqual(
             {k: v for k, v in pix.items() if k != "groups"},
             {"kind": "pixel", "threshold": 8, "group_count": 1, "image_count": 2, "offset": 0, "next_offset": 1,
-             "has_more": False, "hashed": 5, "pending": 0},
+             "has_more": False, "hashed": 5, "pending": 0, "unpaired": 0},
         )
         g = pix["groups"][0]
         self.assertEqual((g["kind"], g["size"], g["max_distance"]), ("pixel", 2, 0))
@@ -828,57 +805,203 @@ class RoutesTest(_ApiCase):
         res = self.run_job()
         self.assertEqual((res["status"], self.state()["pending"]), ("done", 0))
 
-    def test_edges_are_computed_once_per_data_for_every_threshold(self):
+    def pairs(self):
+        return self.conn.execute("SELECT a, b, distance FROM image_hash_pair ORDER BY a, b").fetchall()
+
+    def unpaired(self):
+        return [r[0] for r in self.conn.execute("SELECT image_id FROM image_hash WHERE paired = 0 ORDER BY image_id")]
+
+    def compared(self):
+        """Patch the comparison: the list of (rows, others) sizes of every close_pairs call."""
+        calls, real = [], image_hash.close_pairs
+
+        def counting(rows, others, *a, **kw):
+            calls.append((len(rows), len(others)))
+            return real(rows, others, *a, **kw)
+
+        return calls, patch.object(image_hash, "close_pairs", counting)
+
+    def test_the_job_pairs_the_images_and_a_new_image_is_compared_with_the_others_only(self):
         base = motif(140)
-        self.add("c1.png", base)
-        self.add("c2.png", noisy(base))
-        self.run_job()
-        calls = []
-        real = image_hash.near_edges
-
-        def counting(*a, **kw):
-            calls.append(image_groups._COMPUTE_LOCK.locked())
-            return real(*a, **kw)
-
-        with patch.object(image_hash, "near_edges", counting):
+        c1, c2 = self.add("c1.png", base), self.add("c2.png", noisy(base))
+        self.add("o1.png", motif(141))
+        self.add("o2.png", motif(143))
+        self.add("flat.png", Image.new("RGB", (32, 32), (9, 9, 9)))
+        calls, counting = self.compared()
+        with counting:
+            res = self.run_job()
+            self.assertEqual((res["status"], res["phase"], res["pair_done"], res["pair_total"]), ("done", "pairing", 4, 4))
+            self.assertEqual(calls, [(4, 4)])  # once: the 4 new images with all 4 that have a pHash
+            self.assertEqual(self.state()["unpaired"], 0)
+            self.assertEqual(self.unpaired(), [])  # the flat image is done as well
+            self.assertEqual([p[:2] for p in self.pairs()], [(c1, c2)])  # stored once, a < b
             first = self.groups("near", threshold=8)
+            self.assertEqual((first["group_count"], first["image_count"], first["unpaired"]), (1, 2, 0))
+            # nothing new: the job compares nothing, a request neither
+            calls.clear()
+            self.assertEqual(self.run_job()["pair_total"], 0)
             self.assertEqual(self.groups("near", threshold=8), first)
-            self.assertEqual(self.groups("near", threshold=8, offset=1, limit=5)["groups"], [])
-            counts = [self.groups("near", threshold=t)["image_count"] for t in (0, 3, 6, 12)]
-            # once, under the lock that lets only one expensive computation run at a time
-            self.assertEqual(calls, [True])
-            self.assertEqual(counts, sorted(counts))  # a larger threshold never gives fewer images
-            # a new hash changes the data: new edges
+            self.assertEqual(calls, [])
+            # one new image: it is compared with all the others, and with them only
             c3 = self.add("c3.png", noisy(base, 2.0, seed=5))
+            self.assertEqual((self.state()["pending"], self.state()["unpaired"]), (1, 0))
+            r = self.groups("near", threshold=8)  # not hashed yet: not grouped, and no comparison either
+            self.assertEqual((r["groups"], r["pending"], calls), (first["groups"], 1, []))
             self.run_job()
+            self.assertEqual(calls, [(1, 5)])
+            self.assertEqual({p[:2] for p in self.pairs()}, {(c1, c2), (c1, c3), (c2, c3)})
             self.assertEqual(self.groups("near", threshold=8)["image_count"], first["image_count"] + 1)
-            self.assertEqual(len(calls), 2)
-            # deleting it gives the data of before, whose edges are still cached
-            DbImg.remove(self.conn, c3)
-            self.assertEqual(self.groups("near", threshold=8), first)
-            self.assertEqual(len(calls), 2)
+            # every threshold is a filter over the stored pairs
+            counts = [self.groups("near", threshold=t)["image_count"] for t in (0, 3, 6, 12)]
+            self.assertEqual(counts, sorted(counts))
+            self.assertEqual(len(calls), 1)
+        # deleting it gives the groups of before; its pairs are gone
+        DbImg.remove(self.conn, c3)
+        self.assertEqual({p[:2] for p in self.pairs()}, {(c1, c2)})
+        self.assertEqual(self.groups("near", threshold=8)["groups"], first["groups"])
 
-    def test_a_dense_graph_is_not_kept_and_each_threshold_is_computed_on_its_own(self):
-        base = motif(142)
-        for i in range(4):
-            self.add(f"x{i}.png", noisy(base, 2.0 + i, seed=i))
+    def test_stored_pairs_survive_a_restart_and_stale_ones_are_ignored(self):
+        base = motif(144)
+        a, b = self.add("a.png", base), self.add("b.png", noisy(base))
+        gone = self.add("gone.png", noisy(base, 2.0, seed=2))
         self.run_job()
-        calls = []
-        real = image_hash.near_components
+        first = self.groups("near", threshold=8)
+        self.assertEqual(first["image_count"], 3)
+        # a new process: no memory, no comparison; the groups come from the database
+        for memory in (image_groups._JOBS, image_groups._SKIPPED):
+            memory.clear()
+        calls, counting = self.compared()
+        with counting:
+            self.assertEqual(self.groups("near", threshold=8), first)
+        self.assertEqual(calls, [])
+        # an image that is gone or changed leaves the groups at once, even where its pairs are still stored
+        self.conn.execute("DELETE FROM image WHERE id = ?", (gone,))  # no cascade: its pairs stay
+        self.conn.commit()
+        self.assertEqual(len(self.pairs()), 3)
+        self.assertEqual(self.groups("near", threshold=8)["image_count"], 2)
+        self.touch(b)
+        self.assertEqual(self.groups("near", threshold=8)["groups"], [])
+        # hashed again, it is paired again: the stored pairs of its old hash are dropped first
+        self.assertEqual(self.run_job()["pair_total"], 1)
+        self.assertEqual({p[:2] for p in self.pairs()}, {(a, b), (a, gone)})  # the pair of the deleted row stays
+        self.assertEqual(self.groups("near", threshold=8)["image_count"], 2)
 
-        def counting(ph, threshold, *a, **kw):
-            calls.append((threshold, image_groups._COMPUTE_LOCK.locked()))
-            return real(ph, threshold, *a, **kw)
+    def test_a_changed_hash_drops_the_old_pairs(self):
+        base = motif(145)
+        a, b = self.add("a.png", base), self.add("b.png", noisy(base))
+        other = self.add("c.png", motif(146))
+        self.run_job()
+        self.assertEqual([p[:2] for p in self.pairs()], [(a, b)])
+        # the file of b becomes another picture
+        motif(147).save(self.path("b.png"))
+        self.touch(b, "size", os.path.getsize(self.path("b.png")))
+        calls, counting = self.compared()
+        with counting:
+            self.run_job()
+        self.assertEqual((self.pairs(), calls), ([], [(1, 3)]))
+        self.assertEqual(self.groups("near")["groups"], [])
+        self.assertEqual(self.unpaired(), [])
+        self.assertIn(other, [r[0] for r in self.hash_rows()])
 
-        with patch.object(image_groups, "MAX_EDGES", 0), patch.object(image_hash, "near_components", counting):
-            r8 = self.groups("near", threshold=8)
-            self.groups("near", threshold=8)  # the groups are cached
-            self.groups("near", threshold=4)
-        self.assertEqual(calls, [(8, True), (4, True)])
-        self.assertEqual(list(image_groups._EDGES.values()), [None])
-        image_groups._GROUPS.clear()
-        image_groups._EDGES.clear()
-        self.assertEqual(self.groups("near", threshold=8), r8)  # from the edges: the same groups
+    def test_a_pair_of_two_new_images_is_stored_once_in_any_block_size(self):
+        base = motif(148)
+        old = self.add("old.png", base)
+        self.run_job()
+        news = [self.add(f"n{k}.png", noisy(base, 1.0 + k, seed=k)) for k in range(5)]
+        real = image_hash.close_pairs
+        with patch.object(image_hash, "close_pairs", lambda r, o, m: real(r, o, m, block_elems=7)), patch.object(image_groups, "PAIR_ROWS", 2):
+            self.run_job()
+        found = [p[:2] for p in self.pairs()]
+        self.assertEqual(len(found), len(set(found)))
+        everyone = [old] + news
+        near = {(x, y) for x in everyone for y in everyone if x < y and hamming(*self.phashes(x, y)) <= 12}
+        self.assertEqual(set(found), near)
+        self.assertTrue(all(a < b for a, b, _d in self.pairs()))
+        self.assertGreater(len(near), 5)
+
+    def phashes(self, *ids):
+        return [self.conn.execute("SELECT phash FROM image_hash WHERE image_id = ?", (i,)).fetchone()[0] for i in ids]
+
+    def test_cancel_during_pairing_keeps_what_is_done_and_the_next_job_goes_on(self):
+        base = motif(149)
+        ids = [self.add(f"p{k}.png", noisy(base, 1.0 + k, seed=k)) for k in range(8)]
+        real = image_hash.close_pairs
+        cancel_after, seen = 3, []
+
+        def cancelling(rows, others, max_distance):
+            for block in real(rows, others, max_distance, block_elems=1):
+                seen.append(block[0])
+                if len(seen) == cancel_after:
+                    self.client.post(DB_API + "/image_groups_job_cancel", json={})
+                yield block
+
+        with patch.object(image_hash, "close_pairs", cancelling), patch.object(image_groups, "PAIR_ROWS", 1000):
+            res = self.run_job()
+        self.assertEqual((res["status"], res["phase"]), ("cancelled", "pairing"))
+        # the blocks up to the cancel are done and paired, the rest is not
+        self.assertEqual((seen, res["pair_done"], res["pair_total"]), ([1, 2, 3], 3, 8))
+        self.assertEqual(self.unpaired(), ids[3:])
+        self.assertEqual(self.state()["unpaired"], 5)
+        calls, counting = self.compared()
+        with counting:
+            res = self.run_job()
+        self.assertEqual((res["status"], res["pair_total"], calls, self.unpaired()), ("done", 5, [(5, 8)], []))
+        # all pairs once, as if one job had done everything
+        pairs = [p[:2] for p in self.pairs()]
+        self.assertEqual(len(pairs), len(set(pairs)))
+        expected = sum(
+            hamming(*self.phashes(x, y)) <= 12 for k, x in enumerate(ids) for y in ids[k + 1 :]
+        )
+        self.assertEqual(len(pairs), expected)
+
+    def test_a_cancel_while_hashing_skips_the_pairing(self):
+        for i in range(6):
+            self.add(f"h{i}.png", motif(520 + i, 16))
+        with self.job_settings(batch_size=2, threads=1), self.gated_hash_batch():
+            job = self.start()["job_id"]
+            self.assertTrue(self.started.wait(10))
+            self.client.post(DB_API + "/image_groups_job_cancel", json={})
+            self.gate.set()
+            res = self.wait(job)
+        self.assertEqual((res["status"], res["phase"], res["pair_total"]), ("cancelled", "hashing", 0))
+        self.assertEqual((self.state()["hashed"], self.state()["unpaired"]), (2, 2))
+
+    def test_the_request_filters_nodes_and_edges_by_the_allowed_paths(self):
+        base = motif(160)
+        inside = os.path.join(self.dir, "inside")
+        os.makedirs(inside)
+        os.makedirs(os.path.join(self.dir, "outside"))
+        ids = {}
+        for name, im in (("inside/1.png", base), ("outside/2.png", noisy(base)), ("inside/3.png", noisy(base, 2.0, seed=4))):
+            im.save(self.path(name))
+            ids[name] = self.index(self.path(name))
+        self.run_job()  # without access control: all three are hashed and paired
+        self.assertEqual(len(self.pairs()), 3)
+        with TestClient(self.make_app(is_path_trusted=lambda p: p.startswith(inside + os.sep))) as client:
+            r = self.groups("near", client, threshold=8)
+            self.assertEqual((r["group_count"], r["image_count"]), (1, 2))
+            self.assertEqual({i["id"] for i in r["groups"][0]["images"]}, {ids["inside/1.png"], ids["inside/3.png"]})
+            self.assertEqual(self.state(client)["unpaired"], 0)
+
+    def test_a_dense_library_is_compared_in_bounded_pieces(self):
+        # many images with one pHash: every pair is close, the number of pairs is the number of rows squared
+        count = 30
+        image_hash_rows = []
+        for k in range(count):
+            image_id = self.add(f"d{k:02d}.png", motif(1, 8))
+            image_hash_rows.append((image_id, f"sha{k}", 12345, bytes(1024), image_groups.HASH_VERSION, *self.row(image_id), "ok", None))
+        ImageHash.upsert_many(self.conn, image_hash_rows)
+        self.conn.commit()
+        real = image_hash.close_pairs
+        small_blocks = lambda r, o, m: real(r, o, m, block_elems=60)  # two rows per block
+        with patch.object(image_hash, "close_pairs", small_blocks):
+            with patch.object(image_groups, "PAIR_BUFFER", 10), patch.object(image_groups, "PAIR_ROWS", 4):
+                self.assertEqual(self.run_job()["status"], "done")
+        self.assertEqual(len(self.pairs()), count * (count - 1) // 2)
+        self.assertEqual(self.groups("near", threshold=0)["image_count"], count)
+
+    def row(self, image_id):
+        return self.conn.execute("SELECT size, date FROM image WHERE id = ?", (image_id,)).fetchone()
 
     def test_paging_with_vanishing_groups_visits_every_group_once(self):
         for k in range(11):
@@ -994,25 +1117,34 @@ class RoutesTest(_ApiCase):
 
 
 class DatabaseTest(_ApiCase):
-    def hashed(self, name: str) -> int:
+    def hashed(self, name: str, partner: int = None) -> int:
         image_id = self.add(name, motif(1, 8))
         ImageHash.upsert_many(self.conn, [(image_id, "sha", 1, bytes(1024), 1, 1, "d", "ok", None)])
+        if partner:
+            self.conn.execute("INSERT INTO image_hash_pair VALUES (?, ?, 3)", (partner, image_id))
         self.conn.commit()
         return image_id
 
     def has_hash(self, image_id: int) -> bool:
         return self.conn.execute("SELECT COUNT(*) FROM image_hash WHERE image_id = ?", (image_id,)).fetchone()[0] == 1
 
-    def test_every_delete_path_removes_the_image_hash(self):
-        a, b, c, d, keep, moved, target = (self.hashed(f"{n}.png") for n in ("a", "b", "c", "d", "keep", "moved", "target"))
+    def pair_ids(self):
+        return {i for pair in self.conn.execute("SELECT a, b FROM image_hash_pair") for i in pair}
+
+    def test_every_delete_path_removes_the_image_hash_and_its_pairs(self):
+        keep = self.hashed("keep.png")
+        ids = [self.hashed(f"{n}.png", keep) for n in ("a", "b", "c", "d", "moved", "target")]
+        a, b, c, d, moved, target = ids
         DbImg.remove(self.conn, a)
         DbImg.safe_batch_remove(self.conn, [b, c])
         os.remove(self.path("d.png"))
         self.assertEqual(DbImg.remove_unchanged_missing(self.conn, [(d, self.path("d.png"))]), 1)
-        # a path update that overwrites another row takes that row's hash with it
+        self.assertEqual(self.pair_ids(), {keep, moved, target})
+        # a path update that overwrites another row takes that row's hash and pairs with it
         DbImg.get(self.conn, moved).update_path(self.conn, self.path("target.png"), force=True)
         self.conn.commit()
         self.assertEqual([self.has_hash(i) for i in (a, b, c, d, keep, moved, target)], [False] * 4 + [True, True, False])
+        self.assertEqual(self.pair_ids(), {keep, moved})
 
     def test_upsert_replaces_the_row_skips_deleted_images_and_keeps_signed_hashes(self):
         a = self.hashed("a.png")
@@ -1024,6 +1156,31 @@ class DatabaseTest(_ApiCase):
         self.conn.commit()
         rows = self.conn.execute("SELECT image_id, phash, status, error, size, date FROM image_hash").fetchall()
         self.assertEqual(rows, [(a, ph, "fail", "ValueError: x", 5, "d2")])
+
+    def test_a_stored_hash_starts_unpaired_and_loses_its_pairs(self):
+        a = self.hashed("a.png")
+        b = self.hashed("b.png", a)
+        self.conn.execute("UPDATE image_hash SET paired = 1")
+        self.conn.commit()
+        ImageHash.upsert_many(self.conn, [(b, "sha2", 2, bytes(1024), 1, 1, "d", "ok", None)])
+        self.conn.commit()
+        paired = dict(self.conn.execute("SELECT image_id, paired FROM image_hash"))
+        self.assertEqual((paired, self.pair_ids()), ({a: 1, b: 0}, set()))
+
+    def test_the_paired_column_is_added_to_an_old_table_once(self):
+        db = os.path.join(_TMP_ROOT, "old.db")
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute(
+                """CREATE TABLE image_hash (image_id INTEGER PRIMARY KEY, pixel_sha TEXT, phash INTEGER, gray BLOB,
+                   version INTEGER NOT NULL, size INTEGER, date TEXT, status TEXT NOT NULL, updated_at TEXT NOT NULL,
+                   error TEXT)"""
+            )
+            conn.execute("INSERT INTO image_hash VALUES (1, 'sha', 5, NULL, 1, 1, 'd', 'ok', 'now', NULL)")
+            for _ in range(2):  # again: the column exists already
+                ImageHash.create_table(conn)
+            self.assertEqual(conn.execute("SELECT paired FROM image_hash").fetchall(), [(0,)])  # old rows are unpaired
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+            self.assertLessEqual({"image_hash_pair", "image_hash_pair_idx_b"}, tables)
 
 
 if __name__ == "__main__":

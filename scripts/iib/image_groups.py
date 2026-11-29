@@ -2,12 +2,15 @@
 Image groups: pixel duplicates and near duplicates by image hash.
 
 A background job hashes the images that have no current hash yet (see ``image_hash.py``) and stores
-the result in the table ``image_hash``. The groups are computed from that table on every request:
+the result in the table ``image_hash``. It then compares the images that are not paired yet (new or with a
+changed hash) with all hashed images and stores the pairs of pHashes at most MAX_THRESHOLD bits apart in
+``image_hash_pair``, so only new images are compared; ``image_hash.paired`` marks the images that are done.
+A request compares nothing: it reads the hashes and the pairs and builds the groups from them.
 
 - pixel groups: images with the same ``pixel_sha`` (identical decoded pixels),
-- near groups: connected components of "Hamming distance of the pHashes <= threshold" that contain at
-  least two different ``pixel_sha`` (purely pixel-identical groups are pixel groups only). Flat images
-  have no pHash and take no part in near groups.
+- near groups: connected components of the pairs with distance <= threshold that contain at least two
+  different ``pixel_sha`` (purely pixel-identical groups are pixel groups only). Flat images have no
+  pHash and take no part in near groups. Images that are not paired yet are not grouped with others.
 
 The job decodes in a few threads of the server process (``IIB_IMAGE_HASH_THREADS``, default 3, 1 to 8).
 Images it cannot read for a transient reason (missing file, permissions, I/O) are not stored; the process
@@ -20,14 +23,12 @@ Routes (all below ``{db_api_base}``): ``image_groups_state``, ``image_groups_job
 ``image_groups_job_status``, ``image_groups_job_cancel`` and ``image_groups``.
 """
 import asyncio
-import hashlib
 import os
 import sqlite3
 import threading
 import time
 import uuid
-from collections import OrderedDict
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -49,9 +50,9 @@ SQL_BATCH = 900  # SQLite default max variable number is 999
 MAX_THRESHOLD = 12
 PREVIEW_IMAGES = 4  # file infos per group in the response; the paths of all members come with it
 JOBS_MAX = 20
-CACHE_MAX = 8  # group lists (small)
-EDGE_CACHE_MAX = 2  # edge lists of the near graph (up to MAX_EDGES * 9 bytes each)
-MAX_EDGES = 5_000_000
+PAIR_ROWS = 2000  # unpaired images compared per commit
+PAIR_BUFFER = 500_000  # found pairs held before they are written
+PAIR_FETCH = 200_000  # stored pairs read at a time
 FAIL_LOG_MAX = 20  # images named in the log per job and kind (skipped, failed)
 
 _JOBS: Dict[str, Dict] = {}  # in insertion order, the oldest are dropped
@@ -118,13 +119,14 @@ def _is_video_or_audio(path) -> bool:
 
 
 def _scan_hash_state(conn, path_ok: Optional[Callable[[str], bool]] = None):
-    """(hashed, failed, pending items, skipped items) of the image table.
+    """(hashed, failed, pending items, skipped items, unpaired) of the image table.
 
     Skipped items are the ones this process could not read for a transient reason; they are neither
-    pending nor hashed. Videos, audio and (with access control) paths outside the allowed ones are left out.
+    pending nor hashed. unpaired: hashed images that are not compared with the others yet. Videos, audio
+    and (with access control) paths outside the allowed ones are left out.
     """
     rows = conn.execute(
-        """SELECT i.id, i.path, i.size, i.date, h.status, h.version, h.size, h.date
+        """SELECT i.id, i.path, i.size, i.date, h.status, h.version, h.size, h.date, h.paired
            FROM image i LEFT JOIN image_hash h ON h.image_id = i.id"""
     ).fetchall()  # the read lock is released before the (slow) filtering below
     with _SKIPPED_LOCK:
@@ -133,26 +135,34 @@ def _scan_hash_state(conn, path_ok: Optional[Callable[[str], bool]] = None):
         for image_id in [k for k, v in _SKIPPED.items() if current.get(k) != v]:
             del _SKIPPED[image_id]
         skipped_ids = set(_SKIPPED)
-    hashed = failed = 0
+    hashed = failed = unpaired = 0
     pending: List[Item] = []
     skipped: List[Item] = []
-    for image_id, path, size, date, status, version, h_size, h_date in rows:
+    for image_id, path, size, date, status, version, h_size, h_date, paired in rows:
         if _is_video_or_audio(path) or (path_ok is not None and not path_ok(path)):
             continue
         if version == HASH_VERSION and h_size == size and h_date == date and status in ("ok", "fail"):
             if status == "ok":
                 hashed += 1
+                unpaired += not paired
             else:
                 failed += 1
         else:
             (skipped if image_id in skipped_ids else pending).append((image_id, path, size, date))
-    return hashed, failed, pending, skipped
+    return hashed, failed, pending, skipped, unpaired
 
 
 def _state_counts(conn, path_ok=None) -> Dict:
-    hashed, failed, pending, skipped = _scan_hash_state(conn, path_ok)
+    hashed, failed, pending, skipped, unpaired = _scan_hash_state(conn, path_ok)
     total = hashed + failed + len(pending) + len(skipped)
-    return {"total": total, "hashed": hashed, "failed": failed, "pending": len(pending), "skipped": len(skipped)}
+    return {
+        "total": total,
+        "hashed": hashed,
+        "failed": failed,
+        "pending": len(pending),
+        "skipped": len(skipped),
+        "unpaired": unpaired,
+    }
 
 
 def _retry_locked(fn):
@@ -186,6 +196,78 @@ def _write_results(items: Dict[int, Item], results: List[tuple]) -> None:
     _retry_locked(write)
 
 
+# ---------------------------------------------------------------- pairing
+
+
+def _write_pairs(pairs: List[tuple], paired_ids: List[int]) -> None:
+    def write():
+        conn = DataBase.get_conn()
+        try:
+            conn.executemany("INSERT OR IGNORE INTO image_hash_pair (a, b, distance) VALUES (?, ?, ?)", pairs)
+            for i in range(0, len(paired_ids), SQL_BATCH):
+                batch = paired_ids[i : i + SQL_BATCH]
+                marks = ",".join("?" * len(batch))
+                conn.execute(f"UPDATE image_hash SET paired = 1 WHERE image_id IN ({marks})", batch)
+            commit_with_retry(conn)
+        except BaseException:
+            conn.rollback()
+            raise
+
+    _retry_locked(write)
+
+
+def _pair_unpaired(job_id: str) -> bool:
+    """Compare the unpaired images with all hashed ones and store the close pairs; False if cancelled.
+
+    Every hashed image counts, whatever the access control says: the hashes exist only for images the job
+    was allowed to read, and a request filters the pairs again. Done images stay paired after a cancel.
+    """
+    import numpy as np
+
+    rows = _retry_locked(
+        lambda: DataBase.get_conn()
+        .execute(
+            """SELECT h.image_id, h.phash, h.paired FROM image_hash h JOIN image i ON i.id = h.image_id
+               WHERE h.status = 'ok' AND h.version = ? AND h.size IS i.size AND h.date IS i.date
+               ORDER BY h.image_id""",
+            (HASH_VERSION,),
+        )
+        .fetchall()
+    )
+    flat = [r[0] for r in rows if r[1] is None and not r[2]]  # no pHash, nothing to compare
+    nodes = [r for r in rows if r[1] is not None]
+    ids = np.array([r[0] for r in nodes], dtype=np.int64)
+    phash = np.array([r[1] for r in nodes], dtype=np.int64)
+    unpaired = np.array([not r[2] for r in nodes], dtype=bool)
+    todo = np.flatnonzero(unpaired)
+    _job_update(job_id, phase="pairing", pair_done=0, pair_total=len(todo))
+    if not len(todo) and not flat:
+        return True
+    found: List[tuple] = []
+    buffered = flushed = 0
+
+    def flush(end: int) -> None:
+        nonlocal found, buffered, flushed, flat
+        _write_pairs(found, ids[todo[flushed:end]].tolist() + flat)
+        found, buffered, flushed, flat = [], 0, end, []
+        _job_update(job_id, pair_done=end)
+
+    for end, i, j, dist in image_hash.close_pairs(phash[todo], phash, MAX_THRESHOLD):
+        u = todo[i]
+        # a pair of two unpaired images is stored by the one with the smaller id
+        keep = (j != u) & (~unpaired[j] | (ids[j] > ids[u]))
+        a, b = ids[u[keep]], ids[j[keep]]
+        found += zip(np.minimum(a, b).tolist(), np.maximum(a, b).tolist(), dist[keep].tolist())
+        buffered += int(keep.sum())
+        cancelled = _cancel_requested(job_id)
+        if cancelled or end - flushed >= PAIR_ROWS or buffered >= PAIR_BUFFER:
+            flush(end)
+        if cancelled:
+            return False
+    flush(len(todo))
+    return True
+
+
 # ---------------------------------------------------------------- the hash job
 
 
@@ -213,11 +295,11 @@ async def _run_job(job_id: str, path_ok: Optional[Callable[[str], bool]]) -> Non
         if _cancel_requested(job_id):
             _job_update(job_id, status="cancelled")
             return
-        _job_update(job_id, status="running")
+        _job_update(job_id, status="running", phase="hashing")
 
         def scan():
-            _hashed, _failed, pending, skipped = _retry_locked(lambda: _scan_hash_state(DataBase.get_conn(), path_ok))
-            return pending + skipped  # a new job tries the skipped images once more
+            state = _retry_locked(lambda: _scan_hash_state(DataBase.get_conn(), path_ok))
+            return state[2] + state[3]  # a new job tries the skipped images once more
 
         items = await asyncio.to_thread(scan)
         _job_update(job_id, total=len(items))
@@ -256,7 +338,10 @@ async def _run_job(job_id: str, path_ok: Optional[Callable[[str], bool]]) -> Non
                 _job_update(job_id, done=done, skipped=problems["skip"])
         if max(problems.values()) > FAIL_LOG_MAX:
             logger.warning("[image_groups] %d images skipped, %d cannot be decoded", problems["skip"], problems["fail"])
-        _job_update(job_id, status="done" if cancelled_at is None else "cancelled")
+        cancelled = cancelled_at is not None
+        if not cancelled:
+            cancelled = not await asyncio.to_thread(_pair_unpaired, job_id)
+        _job_update(job_id, status="cancelled" if cancelled else "done")
     except asyncio.CancelledError:
         _job_update(job_id, status="error", error="cancelled")
         raise
@@ -311,71 +396,27 @@ def _load_members(conn, image_ids: List[int]) -> Dict[int, Tuple[Image, Optional
     return out
 
 
-# Caches. The keys hold a digest of what the result is computed from, so a new hash, a deleted or changed
-# image makes a new key and nothing has to be invalidated. Requests for the same key at the same time
-# compute once: the others wait for the result (an error is passed on, not cached). Only one expensive
-# computation runs at a time.
-#   _GROUPS: the group lists per (kind, threshold, digest); small.
-#   _EDGES:  the pairs of the near graph up to MAX_THRESHOLD per digest, so every threshold is a cheap filter
-#            over the edges; None when there are more than MAX_EDGES (then each threshold is computed on its
-#            own, and only its groups are cached).
-_GROUPS: "OrderedDict[tuple, List[List[int]]]" = OrderedDict()
-_EDGES: "OrderedDict[tuple, object]" = OrderedDict()
-_INFLIGHT: Dict[tuple, Future] = {}
-_CACHE_LOCK = threading.Lock()
-_COMPUTE_LOCK = threading.Lock()
+def _load_edges(conn, node_ids, threshold: int):
+    """The stored pairs with distance <= threshold between the nodes, as (i, j, distance) index arrays.
 
-
-def _single_flight(cache: "OrderedDict", max_entries: int, key: tuple, compute: Callable[[], object]):
-    with _CACHE_LOCK:
-        if key in cache:
-            cache.move_to_end(key)
-            return cache[key]
-        waiting = _INFLIGHT.get(key)
-        if waiting is None:
-            mine = _INFLIGHT[key] = Future()
-    if waiting is not None:
-        return waiting.result()  # the result of the request that computes it, or its error
-    try:
-        value = compute()
-    except BaseException as e:
-        with _CACHE_LOCK:
-            _INFLIGHT.pop(key, None)
-        mine.set_exception(e)
-        raise
-    with _CACHE_LOCK:
-        cache[key] = value
-        while len(cache) > max_entries:
-            cache.popitem(last=False)
-        _INFLIGHT.pop(key, None)
-    mine.set_result(value)
-    return value
-
-
-def _digest(*parts) -> str:
+    node_ids: ascending image ids. Pairs of images that are no nodes (deleted, changed, outside the
+    allowed paths) are left out.
+    """
     import numpy as np
 
-    h = hashlib.blake2b(digest_size=16)
-    for part in parts:
-        h.update(part if isinstance(part, bytes) else np.ascontiguousarray(part).tobytes())
-    return h.hexdigest()
+    empty = np.empty(0, np.int64)
+    parts = [(empty, empty, empty)]
+    n = len(node_ids)
+    cur = conn.execute("SELECT a, b, distance FROM image_hash_pair WHERE distance <= ?", (threshold,))
+    while n and (rows := cur.fetchmany(PAIR_FETCH)):
+        arr = np.array(rows, dtype=np.int64)
+        i, j = (np.minimum(np.searchsorted(node_ids, arr[:, c]), n - 1) for c in (0, 1))
+        ok = (node_ids[i] == arr[:, 0]) & (node_ids[j] == arr[:, 1])
+        parts.append((i[ok], j[ok], arr[ok, 2]))
+    return tuple(np.concatenate(p) for p in zip(*parts))
 
 
-def _near_labels(phash_sub, threshold: int):
-    """Component label per hash (smallest member index) of the graph "distance <= threshold"."""
-
-    def compute_edges():
-        with _COMPUTE_LOCK:
-            return image_hash.near_edges(phash_sub, MAX_THRESHOLD, max_edges=MAX_EDGES)
-
-    edges = _single_flight(_EDGES, EDGE_CACHE_MAX, ("edges", _digest(phash_sub)), compute_edges)
-    if edges is not None:
-        return image_hash.components_from_edges(len(phash_sub), edges, threshold)
-    with _COMPUTE_LOCK:  # too dense to keep the edges
-        return image_hash.near_components(phash_sub, threshold)
-
-
-def _compute_groups(shas: List[str], phash, has_phash, kind: str, threshold: int) -> List[List[int]]:
+def _compute_groups(conn, ids: List[int], shas: List[str], has_phash, kind: str, threshold: int) -> List[List[int]]:
     """All groups of two or more as lists of indices into the hashed images, largest first, then smallest id."""
     import numpy as np
 
@@ -386,8 +427,9 @@ def _compute_groups(shas: List[str], phash, has_phash, kind: str, threshold: int
         groups = [m for m in by_sha.values() if len(m) >= 2]
     else:
         sub = np.flatnonzero(has_phash)  # flat images have no pHash and are not compared
+        edges = _load_edges(conn, np.asarray(ids, dtype=np.int64)[sub], threshold)
         groups = []
-        for members in image_hash.split_groups(_near_labels(phash[sub], threshold)).values():
+        for members in image_hash.split_groups(image_hash.components_from_edges(len(sub), edges, threshold)).values():
             members = sub[members].tolist()
             if len({shas[i] for i in members}) >= 2:  # purely pixel-identical groups are pixel groups
                 groups.append(members)
@@ -408,11 +450,7 @@ def compute_groups(
     import numpy as np
 
     ids, shas, phash, has_phash = _load_hashed(conn, path_ok)
-    digest = _digest(np.asarray(ids), "".join(shas).encode(), phash, has_phash)
-    key = ("groups", kind, threshold if kind == "near" else 0, digest)
-    all_groups = _single_flight(
-        _GROUPS, CACHE_MAX, key, lambda: _compute_groups(shas, phash, has_phash, kind, threshold)
-    )
+    all_groups = _compute_groups(conn, ids, shas, has_phash, kind, threshold)
     # The counts and the paging position are those of this list. A page drops the members whose file is
     # gone (or whose row was deleted meanwhile) and the groups that fall below min_size, but the offset
     # moves on by the groups of the page as they are in the list, so paging visits every group exactly once.
@@ -453,6 +491,7 @@ def compute_groups(
         "has_more": next_offset < len(groups),
         "hashed": counts["hashed"],
         "pending": counts["pending"],
+        "unpaired": counts["unpaired"],
         "groups": out,
     }
 
@@ -500,7 +539,9 @@ def mount_image_groups_routes(
         if j:
             return {"job_id": j["job_id"], "already_running": True}
         job_id = uuid.uuid4().hex
-        _job_update(job_id, status="queued", done=0, total=0, skipped=0, error=None)
+        _job_update(
+            job_id, status="queued", phase="hashing", done=0, total=0, pair_done=0, pair_total=0, skipped=0, error=None
+        )
         _ACTIVE["job_id"] = job_id
         task = asyncio.create_task(_run_job(job_id, is_path_trusted))
         _TASKS.add(task)
@@ -525,7 +566,8 @@ def mount_image_groups_routes(
         j = _job_get(job_id)
         if not j:
             raise HTTPException(status_code=404, detail="job not found")
-        return {k: j[k] for k in ("job_id", "status", "done", "total", "error", "skipped")}
+        keys = ("job_id", "status", "phase", "done", "total", "pair_done", "pair_total", "error", "skipped")
+        return {k: j[k] for k in keys}
 
     @app.post(f"{db_api_base}/image_groups", dependencies=[Depends(verify_secret)])
     def image_groups(req: ImageGroupsReq):

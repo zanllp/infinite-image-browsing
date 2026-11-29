@@ -1,6 +1,5 @@
 import type {
   ImageGroup,
-  ImageGroupKind,
   ImageGroupsJobStatusResp,
   ImageGroupsResp,
   ImageGroupsStateResp
@@ -36,15 +35,16 @@ export type JobDecision = { action: 'attach'; jobId: string } | { action: 'start
 /**
  * What to do with the server state: attach to a live job, start one, or nothing.
  * manual: the user asked for it (button); autoAllowed: the view may start by itself (once per open view).
- * Read-only never starts anything; automatic starts stop at AUTO_START_MAX_PENDING open images.
+ * A job has work with images to hash (pending) or to compare (unpaired; cheap for a few new images).
+ * Read-only never starts anything; automatic starts stop at AUTO_START_MAX_PENDING images to hash.
  */
 export const decideJobAction = (
-  state: Pick<ImageGroupsStateResp, 'pending' | 'job'> | null,
+  state: Pick<ImageGroupsStateResp, 'pending' | 'unpaired' | 'job'> | null,
   opts: { readonly: boolean; manual: boolean; autoAllowed: boolean }
 ): JobDecision => {
   const job = state?.job
   if (job && isJobActive(job.status) && job.job_id) return { action: 'attach', jobId: job.job_id }
-  if (!state || opts.readonly || !(state.pending > 0)) return { action: 'none' }
+  if (!state || opts.readonly || !(state.pending > 0 || state.unpaired > 0)) return { action: 'none' }
   const autoStart = opts.autoAllowed && state.pending <= AUTO_START_MAX_PENDING
   return opts.manual || autoStart ? { action: 'start' } : { action: 'none' }
 }
@@ -70,12 +70,16 @@ export const statusErrorPlan = (
 export const jobPercent = (done: number, total: number) =>
   total > 0 ? Math.max(0, Math.min(100, Math.floor((done / total) * 100))) : 0
 
-/**
- * Partial refresh while a job runs: the near view is recomputed by the server on every change,
- * so it is only reloaded once after the job; the pixel view is cheap and may refresh now and then.
- */
-export const shouldPartialRefresh = (now: number, last: number, kind: ImageGroupKind) =>
-  kind === 'pixel' && now - last >= PARTIAL_REFRESH_MS
+/** Counts of the running part of a job: images hashed, then images compared. */
+export const jobProgress = (
+  job: Pick<ImageGroupsJobStatusResp, 'phase' | 'done' | 'total' | 'pair_done' | 'pair_total'> | null
+) =>
+  job?.phase === 'pairing'
+    ? { done: job.pair_done, total: job.pair_total }
+    : { done: job?.done ?? 0, total: job?.total ?? 0 }
+
+/** Partial refresh while a job runs: both views are read from stored hashes and pairs, so they may refresh now and then. */
+export const shouldPartialRefresh = (now: number, last: number) => now - last >= PARTIAL_REFRESH_MS
 
 // ---- paging ----
 // The server pages over a raw offset; groups with missing files are left out of a page, so the
@@ -92,6 +96,7 @@ export type Pager = {
   /** Counts reported with the last page (null before the first one). */
   hashed: number | null
   pending: number | null
+  unpaired: number | null
 }
 
 export const emptyPager = (): Pager => ({
@@ -101,7 +106,8 @@ export const emptyPager = (): Pager => ({
   groupCount: 0,
   imageCount: 0,
   hashed: null,
-  pending: null
+  pending: null,
+  unpaired: null
 })
 
 /** Add a page: replace = it starts at offset 0 (the list is rebuilt), else it is appended without duplicates. */
@@ -114,7 +120,8 @@ const applyPage = (pager: Pager, page: GroupPage, replace: boolean): Pager => {
     groupCount: page.group_count,
     imageCount: page.image_count,
     hashed: page.hashed,
-    pending: page.pending
+    pending: page.pending,
+    unpaired: page.unpaired
   }
 }
 

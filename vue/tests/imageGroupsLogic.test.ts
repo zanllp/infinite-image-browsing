@@ -9,6 +9,7 @@ import {
   decideJobAction,
   emptyPager,
   jobPercent,
+  jobProgress,
   loadPager,
   shouldPartialRefresh,
   statusErrorPlan,
@@ -26,7 +27,7 @@ test('threshold is clamped to 0..12 and falls back to 8', () => {
 
 test('job decision: attach to a live job first, start only with work and when allowed', () => {
   const live = { job_id: 'a', status: 'running', done: 1, total: 2 } as const
-  const st = (pending: number, job: any = null) => ({ pending, job })
+  const st = (pending: number, job: any = null, unpaired = 0) => ({ pending, unpaired, job })
   const auto = { readonly: false, manual: false, autoAllowed: true }
   const noAuto = { ...auto, autoAllowed: false } // refresh, or after the first automatic start
   const manual = { ...noAuto, manual: true }
@@ -51,7 +52,14 @@ test('job decision: attach to a live job first, start only with work and when al
     [st(0), manual, none],
     // read-only never starts, but may still attach
     [st(3), readonly, none],
-    [st(3, live), readonly, attach]
+    [st(3, live), readonly, attach],
+    // images to compare are work as well, and cheap: the limit is for images to hash
+    [st(0, null, 5), auto, start],
+    [st(0, null, 5), noAuto, none],
+    [st(0, null, 5), manual, start],
+    [st(0, null, 5), readonly, none],
+    [st(AUTO_START_MAX_PENDING + 1, null, 5), auto, none],
+    [st(0, { ...live, status: 'done' }, 5), auto, start]
   ]
   cases.forEach(([state, opts, expected], i) => assert.deepEqual(decideJobAction(state, opts), expected, `case ${i}`))
 })
@@ -69,12 +77,16 @@ test('status errors: growing waits for about a minute, 404 recovers twice, then 
   assert.deepEqual(STATUS_RETRY_DELAYS_MS, [...STATUS_RETRY_DELAYS_MS].sort((a, b) => a - b))
 })
 
-test('job percent, partial refresh and unreadable counts', () => {
+test('job percent, progress of the running phase, partial refresh and unreadable counts', () => {
   assert.deepEqual([jobPercent(0, 0), jobPercent(1, 3), jobPercent(5, 3), jobPercent(-1, 3)], [0, 33, 100, 0])
-  // throttled, and only in the cheap pixel view
-  assert.equal(shouldPartialRefresh(PARTIAL_REFRESH_MS - 1, 0, 'pixel'), false)
-  assert.equal(shouldPartialRefresh(PARTIAL_REFRESH_MS, 0, 'pixel'), true)
-  assert.equal(shouldPartialRefresh(10 ** 9, 0, 'near'), false)
+  // hashing counts images hashed, pairing images compared
+  const job = { done: 7, total: 9, pair_done: 2, pair_total: 4 }
+  assert.deepEqual(jobProgress({ ...job, phase: 'hashing' }), { done: 7, total: 9 })
+  assert.deepEqual(jobProgress({ ...job, phase: 'pairing' }), { done: 2, total: 4 })
+  assert.deepEqual(jobProgress(null), { done: 0, total: 0 })
+  // throttled, in both views
+  assert.equal(shouldPartialRefresh(PARTIAL_REFRESH_MS - 1, 0), false)
+  assert.equal(shouldPartialRefresh(PARTIAL_REFRESH_MS, 0), true)
   // skipped and failed add up, the job's skipped are not counted twice
   assert.deepEqual(unreadableCounts(null, null), { skipped: 0, failed: 0, total: 0 })
   assert.deepEqual(unreadableCounts({ skipped: 3, failed: 2 }, { skipped: 3 }), { skipped: 3, failed: 2, total: 5 })
@@ -109,7 +121,8 @@ const fakeServer = (total: number, omitted: (n: number) => boolean, opts: { stuc
       next_offset: opts.stuck ? offset : end,
       has_more: opts.stuck || end < total,
       hashed: 5,
-      pending: 0
+      pending: 0,
+      unpaired: 0
     }
   }
   return { fetchPage, requests }
@@ -126,7 +139,7 @@ test('pager: groups left out of a page are neither lost nor loaded twice, load m
   assert.deepEqual(srv.requests.map((r) => r.offset), [0, 200, 400])
   const expected = Array.from({ length: 530 }, (_, n) => n).filter((n) => !omit(n)).map((n) => `g${n}`)
   assert.deepEqual(ids(pager), expected)
-  assert.deepEqual([pager.groupCount, pager.imageCount, pager.hashed, pager.pending], [530, 1060, 5, 0])
+  assert.deepEqual([pager.groupCount, pager.imageCount, pager.hashed, pager.pending, pager.unpaired], [530, 1060, 5, 0, 0])
   // a page that repeats a group (the list changed meanwhile) adds it only once
   const again = (await loadPager(srv.fetchPage, 'more', { ...pager, nextOffset: 529 }))!
   assert.deepEqual(ids(again), expected)

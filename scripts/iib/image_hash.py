@@ -190,22 +190,20 @@ def _as_uint64(phash):
     return np.ascontiguousarray(phash).astype(np.int64).view(np.uint64)
 
 
-def _close_pairs(phash, max_distance: int, block_elems: int):
-    """Yield (i, j, distance) arrays of the pairs i < j with Hamming distance <= max_distance.
+def close_pairs(rows, others, max_distance: int, block_elems: int = 1_000_000):
+    """Compare every hash of rows with every hash of others, in blocks of rows of about block_elems comparisons.
 
-    The pairs are compared in blocks of at most block_elems elements, so memory stays bounded.
+    Yields (end, i, j, distance) per block: the pairs (rows[i], others[j]) with Hamming distance <= max_distance
+    (equal elements of both arrays are compared too); every row before `end` is compared completely.
     """
     import numpy as np
 
-    h = _as_uint64(phash)
-    n = len(h)
-    block = max(1, min(n, block_elems // max(1, n)))
-    for i0 in range(0, n, block):
-        dist = popcount64(h[i0 : i0 + block, None] ^ h[None, i0:])
-        ia, jb = np.nonzero(dist <= max_distance)
-        keep = jb > ia  # column jb is node i0 + jb, row ia is node i0 + ia
-        ia, jb = ia[keep], jb[keep]
-        yield ia + i0, jb + i0, dist[ia, jb]
+    r, o = _as_uint64(rows), _as_uint64(others)
+    block = max(1, block_elems // max(1, len(o)))
+    for i0 in range(0, len(r), block):
+        dist = popcount64(r[i0 : i0 + block, None] ^ o[None, :])
+        i, j = np.nonzero(dist <= max_distance)
+        yield min(len(r), i0 + block), i + i0, j, dist[i, j]
 
 
 def _union_edges(label, a, b) -> None:
@@ -226,38 +224,8 @@ def _union_edges(label, a, b) -> None:
             label[:] = nl
 
 
-def near_components(phash, threshold: int, block_elems: int = 1_000_000):
-    """Connected components of the graph "Hamming distance <= threshold" of an int64 array.
-
-    Returns the smallest member index of each node's component.
-    """
-    import numpy as np
-
-    label = np.arange(len(phash), dtype=np.int64)
-    for ia, jb, _d in _close_pairs(phash, threshold, block_elems):
-        _union_edges(label, ia, jb)
-    return label
-
-
-def near_edges(phash, max_distance: int, block_elems: int = 1_000_000, max_edges: int = 5_000_000):
-    """All pairs (i < j) with Hamming distance <= max_distance: (i, j, distance) as int32, int32, uint8.
-
-    None when there are more than max_edges pairs (the graph is too dense to keep).
-    """
-    import numpy as np
-
-    parts = [(np.empty(0, np.int32), np.empty(0, np.int32), np.empty(0, np.uint8))]
-    total = 0
-    for ia, jb, d in _close_pairs(phash, max_distance, block_elems):
-        total += len(ia)
-        if total > max_edges:
-            return None
-        parts.append((ia.astype(np.int32), jb.astype(np.int32), d))
-    return tuple(np.concatenate(p) for p in zip(*parts))
-
-
 def components_from_edges(n: int, edges, threshold: int):
-    """near_components for the edges of near_edges with distance <= threshold."""
+    """Component label per node (the smallest member index) of the graph of the edges (i, j, distance) with distance <= threshold."""
     import numpy as np
 
     ia, jb, d = edges

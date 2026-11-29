@@ -247,18 +247,18 @@ Tag-based search.
 ```
 
 ### Image groups (pixel and near duplicates)
-Groups of images with identical pixels (`pixel`) or visually near-identical ones (`near`, perceptual hash). A background job hashes the images that have no current hash yet; the groups are computed from the stored hashes. Needs numpy (otherwise 500).
+Groups of images with identical pixels (`pixel`) or visually near-identical ones (`near`, perceptual hash). A background job hashes the images that have no current hash yet and compares each new or changed image with the others; the pairs of near images are stored, and the groups are built from the stored hashes and pairs without comparing anything. Needs numpy (otherwise 500).
 
 #### GET /db/image_groups_state
 **Response:**
 ```json
-{ "total": 5031, "hashed": 4990, "failed": 10, "skipped": 1, "pending": 30, "version": 1,
+{ "total": 5031, "hashed": 4990, "failed": 10, "skipped": 1, "pending": 30, "unpaired": 0, "version": 1,
   "job": null }
 ```
-`total = hashed + failed + skipped + pending`. `failed` are images that cannot be decoded (not tried again until they change). `skipped` are images that could not be read for a transient reason (missing file, permissions); the server remembers them until it restarts and a new job tries them once more, so `pending` does not count them. `job` is `null` or `{ "job_id", "status", "done", "total" }` of the running job.
+`total = hashed + failed + skipped + pending`. `failed` are images that cannot be decoded (not tried again until they change). `skipped` are images that could not be read for a transient reason (missing file, permissions); the server remembers them until it restarts and a new job tries them once more, so `pending` does not count them. `unpaired` are hashed images not compared with the others yet (the job does that after hashing; until then they are not part of near groups). `job` is `null` or `{ "job_id", "status", "done", "total" }` of the running job.
 
 #### POST /db/image_groups_job_start
-Start the hash job for the pending images (one job at a time; needs write permission). Threads: `IIB_IMAGE_HASH_THREADS` (default 3, 1 to 8).
+Start the job: it hashes the pending images, then compares the unpaired ones (one job at a time; needs write permission). Threads: `IIB_IMAGE_HASH_THREADS` (default 3, 1 to 8).
 
 **Response:** `{ "job_id": "uuid", "already_running": false }`
 
@@ -267,9 +267,10 @@ Start the hash job for the pending images (one job at a time; needs write permis
 
 **Response:**
 ```json
-{ "job_id": "uuid", "status": "queued|running|done|error|cancelled",
-  "done": 120, "total": 400, "error": null, "skipped": 0 }
+{ "job_id": "uuid", "status": "queued|running|done|error|cancelled", "phase": "hashing|pairing",
+  "done": 120, "total": 400, "pair_done": 0, "pair_total": 0, "error": null, "skipped": 0 }
 ```
+`done` / `total` count the images hashed, `pair_done` / `pair_total` the images compared.
 
 #### POST /db/image_groups_job_cancel
 Stop a job: no new batches start, running ones finish and what is written stays (needs write permission).
@@ -290,7 +291,7 @@ Stop a job: no new batches start, running ones finish and what is written stays 
 {
   "kind": "near", "threshold": 8,
   "group_count": 163, "image_count": 421, "offset": 0, "next_offset": 100, "has_more": true,
-  "hashed": 5000, "pending": 31,
+  "hashed": 5000, "pending": 31, "unpaired": 0,
   "groups": [{
     "id": "near:4316", "kind": "near", "size": 13, "max_distance": 24,
     "images": [{...FileInfo...}],

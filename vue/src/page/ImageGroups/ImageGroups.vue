@@ -24,6 +24,7 @@ import {
   emptyPager,
   isJobActive,
   jobPercent,
+  jobProgress,
   loadPager,
   shouldPartialRefresh,
   statusErrorPlan,
@@ -50,10 +51,11 @@ const readonly = computed(() => !!g.conf?.is_readonly)
 const job = ref<ImageGroupsJobStatusResp | null>(null)
 const jobRunning = computed(() => isJobActive(job.value?.status))
 const cancelling = ref(false)
-const jobCounts = computed(() => ({ done: job.value?.done ?? 0, total: job.value?.total ?? 0 }))
+const jobCounts = computed(() => jobProgress(job.value))
 const percent = computed(() => jobPercent(jobCounts.value.done, jobCounts.value.total))
 
 const shownPending = computed(() => pager.value.pending ?? state.value?.pending ?? 0)
+const shownUnpaired = computed(() => pager.value.unpaired ?? state.value?.unpaired ?? 0)
 const unreadable = computed(() => unreadableCounts(state.value, job.value))
 const summary = computed(() =>
   t('imageGroupsSummary', {
@@ -164,7 +166,7 @@ const pollJob = async (gen: number) => {
   notFoundCount = 0
   job.value = st
   if (isJobActive(st.status)) {
-    if (!loading.value && shouldPartialRefresh(Date.now(), lastPartial, kind.value)) {
+    if (!loading.value && shouldPartialRefresh(Date.now(), lastPartial)) {
       lastPartial = Date.now()
       void loadGroups('keep')
     }
@@ -396,8 +398,9 @@ const cellWidth = computed(() => Math.max(120, Math.min(480, Number(g.defaultGri
       </div>
       <div class="ig-summary" data-testid="summary" v-if="state || pager.groupCount">
         {{ summary }}
-        <template v-if="shownPending > 0 && !jobRunning">
-          <span class="ig-note" data-testid="pending">· {{ $t('imageGroupsPendingNote', shownPending) }}</span>
+        <template v-if="(shownPending > 0 || shownUnpaired > 0) && !jobRunning">
+          <span v-if="shownPending > 0" class="ig-note" data-testid="pending">· {{ $t('imageGroupsPendingNote', shownPending) }}</span>
+          <span v-if="shownUnpaired > 0" class="ig-note" data-testid="unpaired">· {{ $t('imageGroupsUnpairedNote', shownUnpaired) }}</span>
           <a-button size="small" class="ig-compute" :disabled="readonly" @click="computeMissing" data-testid="compute">
             {{ $t('imageGroupsComputeMissing') }}
           </a-button>
@@ -413,7 +416,9 @@ const cellWidth = computed(() => Math.max(120, Math.min(480, Number(g.defaultGri
     </div>
 
     <div v-if="jobRunning" class="ig-job" data-testid="job">
-      <div class="ig-job-text">{{ $t('imageGroupsJobProgress', jobCounts) }}</div>
+      <div class="ig-job-text">
+        {{ $t(job?.phase === 'pairing' ? 'imageGroupsJobPairing' : 'imageGroupsJobProgress', jobCounts) }}
+      </div>
       <a-progress :percent="percent" size="small" />
       <a-button size="small" :loading="cancelling" :disabled="readonly" @click="cancelJob" data-testid="cancel">
         {{ $t('imageGroupsCancel') }}

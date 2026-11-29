@@ -192,7 +192,7 @@ Groups of images with identical pixels (`pixel`) or visually near-identical ones
 ```bash
 # 1. Check how many images are hashed
 curl http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_state
-# If pending > 0, start the hash job and poll until its status is "done"
+# If pending > 0 or unpaired > 0, start the job and poll until its status is "done"
 curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_job_start \
   -H "Content-Type: application/json" -d '{}'
 curl "http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_job_status?job_id=<job_id>"

@@ -96,7 +96,7 @@ curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/db/organize_files_c
 ### Find duplicate images
 
 ```bash
-# 1. Hash the images that are not hashed yet (skip if pending is 0)
+# 1. Hash and compare the new images (skip if pending and unpaired are 0)
 curl http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_state
 curl -X POST http://127.0.0.1:<port>/infinite_image_browsing/db/image_groups_job_start \
   -H "Content-Type: application/json" -d '{}'
