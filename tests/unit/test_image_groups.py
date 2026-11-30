@@ -980,7 +980,7 @@ class RoutesTest(_ApiCase):
             ids[name] = self.index(self.path(name))
         self.run_job()  # without access control: all three are hashed and paired
         self.assertEqual(len(self.pairs()), 3)
-        with TestClient(self.make_app(is_path_trusted=lambda p: p.startswith(inside + os.sep))) as client:
+        with TestClient(self.make_app(is_path_trusted=lambda p: os.path.normpath(p).startswith(inside + os.sep))) as client:
             r = self.groups("near", client, threshold=8)
             self.assertEqual((r["group_count"], r["image_count"]), (1, 2))
             self.assertEqual({i["id"] for i in r["groups"][0]["images"]}, {ids["inside/1.png"], ids["inside/3.png"]})
@@ -1074,7 +1074,7 @@ class RoutesTest(_ApiCase):
         for name in ("inside/1.png", "inside/2.png", "outside/3.png"):
             motif(160).save(self.path(name))
             self.index(self.path(name))
-        with TestClient(self.make_app(is_path_trusted=lambda p: p.startswith(inside + os.sep))) as client:
+        with TestClient(self.make_app(is_path_trusted=lambda p: os.path.normpath(p).startswith(inside + os.sep))) as client:
             self.assertEqual(self.state(client)["total"], 2)
             self.run_job(client)
             self.assertEqual(len(self.hash_rows()), 2)  # the outside image is not even read
