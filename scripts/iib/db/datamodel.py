@@ -1663,6 +1663,9 @@ class ExtraPath:
                 pass
 
 class DirCoverCache:
+    # bounds for the cover of a folder without direct media, see dir_cover_cache.py
+    MAX_DEPTH = 8
+
     @classmethod
     def create_table(cls, conn):
         with closing(conn.cursor()) as cur:
@@ -1670,32 +1673,59 @@ class DirCoverCache:
                 CREATE TABLE IF NOT EXISTS dir_cover_cache (
                     folder_path TEXT PRIMARY KEY,
                     modified_time TEXT,
-                    media_files TEXT
+                    media_files TEXT,
+                    dep_dirs TEXT
                 )
             """)
+            try:
+                cur.execute("ALTER TABLE dir_cover_cache ADD COLUMN dep_dirs TEXT")
+            except sqlite3.OperationalError:
+                pass
 
     @classmethod
-    def is_cache_expired(cls, conn, folder_path):
-        with closing(conn.cursor()) as cur:
-            cur.execute("SELECT modified_time FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
-            result = cur.fetchone()
-
-        if not result:
+    def is_cache_expired(cls, conn, folder_path, depth=0):
+        """
+        Expired if the folder itself changed, if a subfolder it was built from is gone, or if a subfolder
+        was rebuilt (or is expired) since. Rows without dep_dirs (written before the column existed) are
+        expired once, so that they are rebuilt with their dependencies.
+        """
+        row = cls._get_row(conn, folder_path)
+        if not row or row[1] is None:
             return True
 
-        cached_time = datetime.fromisoformat(result[0])
+        cached_time = datetime.fromisoformat(row[0])
         folder_modified_time = os.path.getmtime(folder_path)
-        return datetime.fromtimestamp(folder_modified_time) > cached_time
+        if datetime.fromtimestamp(folder_modified_time) > cached_time:
+            return True
+        # the check below walks the dependencies; the depth bound only guards against loops
+        if depth >= cls.MAX_DEPTH:
+            return False
+        for dep in json.loads(row[1]):
+            dep_row = cls._get_row(conn, dep) if os.path.isdir(dep) else None
+            if not dep_row or datetime.fromisoformat(dep_row[0]) > cached_time:
+                return True
+            if cls.is_cache_expired(conn, dep, depth + 1):
+                return True
+        return False
 
     @classmethod
-    def cache_media_files(cls, conn, folder_path, media_files):
+    def _get_row(cls, conn, folder_path):
+        """(modified_time, dep_dirs) of the cache row of a folder, or None."""
+        with closing(conn.cursor()) as cur:
+            cur.execute("SELECT modified_time, dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
+            return cur.fetchone()
+
+    @classmethod
+    def cache_media_files(cls, conn, folder_path, media_files, dep_dirs=()):
         media_files_json = json.dumps(media_files)
+        dep_dirs_json = json.dumps(list(dep_dirs))
         with closing(conn.cursor()) as cur:
             cur.execute("""
-                INSERT INTO dir_cover_cache (folder_path, modified_time, media_files)
-                VALUES (?, ?, ?)
-                ON CONFLICT(folder_path) DO UPDATE SET modified_time = excluded.modified_time, media_files = excluded.media_files
-            """, (folder_path, datetime.now().isoformat(), media_files_json))
+                INSERT INTO dir_cover_cache (folder_path, modified_time, media_files, dep_dirs)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(folder_path) DO UPDATE SET modified_time = excluded.modified_time,
+                    media_files = excluded.media_files, dep_dirs = excluded.dep_dirs
+            """, (folder_path, datetime.now().isoformat(), media_files_json, dep_dirs_json))
             conn.commit()
 
     @classmethod

@@ -2,52 +2,82 @@ import os
 from scripts.iib.db.datamodel  import DirCoverCache, DataBase
 from scripts.iib.tool import get_created_date_by_stat, get_formatted_date, is_valid_media_path, get_video_type, birthtime_sort_key_fn
 
-def get_top_4_media_info(folder_path):
+COVER_COUNT = 4
+# a folder without direct media tries at most this many subfolders (nesting: DirCoverCache.MAX_DEPTH)
+MAX_SUBFOLDERS = 32
+
+def get_top_4_media_info(folder_path, depth=0):
     """
     获取给定文件夹路径下的前4个媒体文件的完整路径。
 
     参数:
     folder_path (str): 文件夹的路径。
+    depth (int): 嵌套层级，超过 DirCoverCache.MAX_DEPTH 不再从子文件夹拼封面。
 
     返回值:
     list: 包含前4个媒体文件完整路径的列表。
     """
     conn = DataBase.get_conn()
     if DirCoverCache.is_cache_expired(conn, folder_path):
-        media_files = get_media_files_from_folder(folder_path)
-        DirCoverCache.cache_media_files(conn, folder_path, media_files)
+        media_files, dep_dirs = build_cover(folder_path, depth)
+        DirCoverCache.cache_media_files(conn, folder_path, media_files, dep_dirs)
     else:
         media_files = DirCoverCache.get_cached_media_files(conn, folder_path)
 
-    return media_files[:4]
+    return media_files[:COVER_COUNT]
 
-def get_media_files_from_folder(folder_path):
+def build_cover(folder_path, depth=0):
     """
-    从文件夹中获取媒体文件的完整路径。
+    Cover of a folder and the subfolders it was built from (for cache invalidation).
 
-    参数:
-    folder_path (str): 文件夹的路径。
+    A folder with direct media takes its own files. Otherwise the cover is composed from its
+    subfolders: the first item of each of the first 4 subfolders with a cover, then the second
+    items, and so on, until 4 items. Subtrees are disjoint, so the items cannot repeat.
 
     返回值:
-    list: 包含媒体文件完整路径的列表。
+    tuple: (媒体文件列表, 参与计算的子文件夹路径列表)
     """
+    with os.scandir(folder_path) as it:
+        entries = sorted(it, key=birthtime_sort_key_fn, reverse=True)
+    media_files = get_media_files_from_entries(entries)
+    if media_files or depth >= DirCoverCache.MAX_DEPTH:
+        return media_files, []
+
+    subfolders = [e for e in entries if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
+    covers = []
+    dep_dirs = []
+    for entry in subfolders[:MAX_SUBFOLDERS]:
+        dep_dirs.append(entry.path)
+        cover = get_top_4_media_info(entry.path, depth + 1)
+        if cover:
+            covers.append(cover)
+        if len(covers) >= COVER_COUNT:
+            break
+
+    items = []
+    for k in range(COVER_COUNT):
+        for cover in covers:
+            if k < len(cover) and len(items) < COVER_COUNT:
+                items.append(cover[k])
+    return items, dep_dirs
+
+def get_media_files_from_entries(entries):
     media_files = []
-    with os.scandir(folder_path) as entries:
-        for entry in sorted(entries, key=birthtime_sort_key_fn, reverse=True):
-            if entry.is_file() and is_valid_media_path(entry.path):
-                name = os.path.basename(entry.path)
-                stat = entry.stat()
-                date = get_formatted_date(stat.st_mtime)
-                created_time = get_created_date_by_stat(stat)
-                media_files.append({
-                    "fullpath": entry.path,
-                    "media_type": "video" if get_video_type(entry.path) else "image",
-                    "type": "file",
-                    "date": date,
-                    "created_time": created_time,
-                    "name": name,
-                })
-            if len(media_files) > 3:
-                return media_files
-    
+    for entry in entries:
+        if entry.is_file() and is_valid_media_path(entry.path):
+            name = os.path.basename(entry.path)
+            stat = entry.stat()
+            date = get_formatted_date(stat.st_mtime)
+            created_time = get_created_date_by_stat(stat)
+            media_files.append({
+                "fullpath": entry.path,
+                "media_type": "video" if get_video_type(entry.path) else "image",
+                "type": "file",
+                "date": date,
+                "created_time": created_time,
+                "name": name,
+            })
+        if len(media_files) >= COVER_COUNT:
+            break
+
     return media_files

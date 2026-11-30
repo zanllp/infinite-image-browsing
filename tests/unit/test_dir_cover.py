@@ -1,0 +1,239 @@
+"""Tests for folder covers: composed from subfolders, and invalidated when a subfolder changes.
+
+Everything runs against a temporary database and a temporary directory tree.
+
+Run from the repository root::
+
+    python -m unittest tests/unit/test_dir_cover.py
+"""
+import json
+import os
+import shutil
+import sqlite3
+import struct
+import tempfile
+import time
+import unittest
+import zlib
+from contextlib import closing
+
+# DataBase.path comes from IIB_DB_PATH when datamodel is imported; set it first.
+_TMP_ROOT = tempfile.mkdtemp(prefix="iib_dir_cover_")
+_DB_PATH = os.path.join(_TMP_ROOT, "iib.db")
+os.environ["IIB_DB_PATH"] = _DB_PATH
+os.environ["IIB_DB_FILE_BACKUP_DELAY"] = "9999"
+
+from scripts.iib.db.datamodel import DataBase, DirCoverCache
+from scripts.iib.dir_cover_cache import get_top_4_media_info
+
+_saved_db_path = DataBase.path
+
+
+def _close_conn():
+    conn = getattr(DataBase.local, "conn", None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        try:
+            del DataBase.local.conn
+        except AttributeError:
+            pass
+
+
+def setUpModule():
+    global _saved_db_path
+    _close_conn()
+    _saved_db_path = DataBase.path
+    DataBase.path = _DB_PATH
+
+
+def tearDownModule():
+    _close_conn()
+    DataBase.path = _saved_db_path if _saved_db_path != _DB_PATH else os.environ["IIB_DB_PATH"]
+    shutil.rmtree(_TMP_ROOT, ignore_errors=True)
+
+
+def _png(shade: int = 0) -> bytes:
+    """A 1x1 grey PNG."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes([0, shade % 256])))
+        + chunk(b"IEND", b"")
+    )
+
+
+class _CoverTestCase(unittest.TestCase):
+    def setUp(self):
+        self.conn = DataBase.get_conn()
+        with closing(self.conn.cursor()) as cur:
+            cur.execute("DELETE FROM dir_cover_cache")
+        self.conn.commit()
+        self.workdir = tempfile.mkdtemp(dir=_TMP_ROOT)
+        self.root = os.path.join(self.workdir, "scan")
+        os.makedirs(self.root)
+        self._clock = 0
+
+    def tearDown(self):
+        shutil.rmtree(self.workdir, ignore_errors=True)
+
+    def png(self, *parts):
+        path = os.path.join(self.root, *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(_png(len(parts)))
+        return path
+
+    def folder(self, *parts):
+        path = os.path.join(self.root, *parts)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def cover(self, *parts):
+        """Cover of a folder below the root, as paths relative to the root."""
+        items = get_top_4_media_info(os.path.join(self.root, *parts))
+        return [os.path.relpath(i["fullpath"], self.root).replace(os.sep, "/") for i in items]
+
+    def future(self, *parts):
+        """Give a folder a newer mtime than the cache has, as a real change would (no sleeping)."""
+        self._clock += 100
+        path = os.path.join(self.root, *parts)
+        t = time.time() + self._clock
+        os.utime(path, (t, t))
+
+
+class ComposeTest(_CoverTestCase):
+    def test_direct_media_unchanged(self):
+        self.png("a.png")
+        self.png("b.png")
+        self.png("sub", "hidden_by_direct.png")
+        self.assertEqual(sorted(self.cover()), ["a.png", "b.png"])
+
+    def test_one_item_per_subfolder(self):
+        self.png("a", "1.png")
+        self.png("b", "1.png")
+        self.png("c", "1.png")
+        self.assertEqual(sorted(self.cover()), ["a/1.png", "b/1.png", "c/1.png"])
+
+    def test_at_most_four_subfolders_contribute_first_round(self):
+        for name in "abcde":
+            self.png(name, "1.png")
+        got = self.cover()
+        self.assertEqual(len(got), 4)
+        self.assertEqual(len({p.split("/")[0] for p in got}), 4)
+
+    def test_fewer_than_four_subfolders_fill_up(self):
+        for name in "ab":
+            for i in range(3):
+                self.png(name, f"{i}.png")
+        got = self.cover()
+        self.assertEqual(len(got), 4)
+        self.assertEqual(len(set(got)), 4)
+        self.assertEqual({p.split("/")[0] for p in got}, {"a", "b"})
+        self.assertEqual(sorted(p.split("/")[0] for p in got), ["a", "a", "b", "b"])
+
+    def test_nested_levels(self):
+        self.png("a", "b", "c", "deep.png")
+        self.png("x", "top.png")
+        self.assertEqual(sorted(self.cover()), ["a/b/c/deep.png", "x/top.png"])
+
+    def test_empty_tree(self):
+        self.folder("empty", "also_empty")
+        self.assertEqual(self.cover(), [])
+        self.assertEqual(self.cover("empty"), [])
+
+    def test_hidden_subfolders_ignored(self):
+        self.png(".hidden", "secret.png")
+        self.png("visible", "y.png")
+        self.assertEqual(self.cover(), ["visible/y.png"])
+
+    def test_depth_limit(self):
+        # folders at depth 1..8 compose; depth 8 takes only its own media, so a file in depth 9 is out of reach
+        chain = [f"d{i}" for i in range(1, 10)]
+        self.png(*chain[:8], "reach.png")
+        self.png(*chain, "out_of_reach.png")
+        self.assertEqual(self.cover(), ["d1/d2/d3/d4/d5/d6/d7/d8/reach.png"])
+
+
+class InvalidationTest(_CoverTestCase):
+    def test_added_file_in_nested_subfolder_recomputes_parent(self):
+        self.folder("a", "deep")
+        self.assertEqual(self.cover(), [])
+        self.png("a", "deep", "new.png")
+        self.future("a", "deep")
+        self.assertEqual(self.cover(), ["a/deep/new.png"])
+
+    def test_deleted_file_in_nested_subfolder_recomputes_parent(self):
+        self.png("a", "deep", "old.png")
+        self.assertEqual(self.cover(), ["a/deep/old.png"])
+        os.remove(os.path.join(self.root, "a", "deep", "old.png"))
+        self.future("a", "deep")
+        self.assertEqual(self.cover(), [])
+
+    def test_removed_subfolder_recomputes_parent(self):
+        self.png("a", "1.png")
+        self.png("b", "2.png")
+        self.assertEqual(sorted(self.cover()), ["a/1.png", "b/2.png"])
+        shutil.rmtree(os.path.join(self.root, "b"))
+        self.assertEqual(self.cover(), ["a/1.png"])
+
+    def test_parent_recomputes_when_subfolder_was_rebuilt_elsewhere(self):
+        # day has only the subfolder z, so its cover is built from z
+        old = self.png("day", "z", "old.png")
+        self.assertEqual(self.cover("day"), ["day/z/old.png"])
+        # z changes after day was built; asking for z rebuilds z (fresh row), day's own mtime does not change
+        os.remove(old)
+        self.png("day", "z", "new.png")
+        self.assertEqual(self.cover("day", "z"), ["day/z/new.png"])
+        # day must notice that z was rebuilt after day was built, not keep the deleted file
+        self.assertEqual(self.cover("day"), ["day/z/new.png"])
+
+    def test_unchanged_tree_is_served_from_cache(self):
+        self.png("a", "1.png")
+        self.assertEqual(self.cover(), ["a/1.png"])
+        # a row with a fake cover and no change must be returned as stored
+        with closing(self.conn.cursor()) as cur:
+            cur.execute("UPDATE dir_cover_cache SET media_files = ? WHERE folder_path = ?",
+                        (json.dumps([{"fullpath": os.path.join(self.root, "cached.png"), "name": "cached.png"}]), self.root))
+        self.conn.commit()
+        self.assertEqual(self.cover(), ["cached.png"])
+
+
+class LegacyRowTest(_CoverTestCase):
+    def test_row_with_null_dep_dirs_is_rebuilt_once(self):
+        self.png("a", "1.png")
+        os.utime(self.root, (946684800, 946684800))  # 2000-01-01, older than the row below
+        fake = [{"fullpath": os.path.join(self.root, "legacy.png"), "name": "legacy.png"}]
+        with closing(self.conn.cursor()) as cur:
+            cur.execute(
+                "INSERT INTO dir_cover_cache (folder_path, modified_time, media_files, dep_dirs) VALUES (?, ?, ?, NULL)",
+                (self.root, time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 5)), json.dumps(fake)),
+            )
+        self.conn.commit()
+        # the NULL row counts as expired, so it is recomputed and gets its dependencies written
+        self.assertEqual(self.cover(), ["a/1.png"])
+        with closing(self.conn.cursor()) as cur:
+            cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (self.root,))
+            self.assertEqual(json.loads(cur.fetchone()[0]), [os.path.join(self.root, "a")])
+
+    def test_create_table_adds_column_to_old_table(self):
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE dir_cover_cache (folder_path TEXT PRIMARY KEY, modified_time TEXT, media_files TEXT)")
+        conn.execute("INSERT INTO dir_cover_cache VALUES ('/x', '2000-01-01T00:00:00', '[]')")
+        DirCoverCache.create_table(conn)
+        DirCoverCache.create_table(conn)  # second run on a fresh schema must not fail either
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(dir_cover_cache)")]
+        self.assertIn("dep_dirs", cols)
+        self.assertIsNone(conn.execute("SELECT dep_dirs FROM dir_cover_cache").fetchone()[0])
+        conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
