@@ -14,6 +14,7 @@ import * as Path from '@/util/path'
 import { useTagStore } from '@/store/useTagStore'
 import { useBatchDownloadStore } from '@/store/useBatchDownloadStore'
 import { Walker } from '../walker'
+import { normalizeFolderKey, resolveFolderSort } from '../folderSort'
 import { getVisibleRange } from '@/util/scroller'
 
 export const stackCache = new Map<string, Page[]>()
@@ -76,6 +77,23 @@ export const { useHookShareState } = createTypedShareStateHook(
         events.eventEmitter.emit('loadNextDir')
       } else {
         walker.value = undefined
+      }
+    })
+    // Automatic: a folder shows its remembered sorting. Assigns the ref directly, so it is never saved as a user choice.
+    // Runs sync, so in walk mode the method is resolved before the walker watch above rebuilds (one build, right method).
+    watch(currLocation, (loc) => {
+      if (images.value || !loc || !global.rememberSortPerFolder) return
+      sortMethod.value = resolveFolderSort(global.folderSortMethods, loc, global.defaultSortingMethod)
+    }, { immediate: true, flush: 'sync' })
+    // User-facing: the select writes here; the choice is saved for the current folder.
+    const userSortMethod = computed({
+      get: () => sortMethod.value,
+      set (method) {
+        sortMethod.value = method
+        const key = normalizeFolderKey(currLocation.value)
+        if (global.rememberSortPerFolder && !images.value && key) {
+          global.folderSortMethods[key] = method
+        }
       }
     })
 
@@ -147,7 +165,7 @@ export const { useHookShareState } = createTypedShareStateHook(
       currLocation,
       currPage,
       stack,
-      sortMethod,
+      sortMethod: userSortMethod,
       sortedFiles,
       scroller,
       stackViewEl: ref<HTMLDivElement>(),
