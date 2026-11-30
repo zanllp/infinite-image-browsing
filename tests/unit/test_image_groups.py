@@ -1377,7 +1377,7 @@ class VariantRoutesTest(_ApiCase):
             self.gen_file(f"inside/{k}.png", gen("a red fox", k))
         self.gen_file("outside/4.png", gen("a red fox", 4))
         inside = self.path("inside")
-        with TestClient(self.make_app(is_path_trusted=lambda p: p.startswith(inside + os.sep))) as client:
+        with TestClient(self.make_app(is_path_trusted=lambda p: os.path.normpath(p).startswith(inside + os.sep))) as client:
             r = self.variants(client=client)
             self.assertEqual((r["total"], r["group_count"], r["groups"][0]["size"]), (3, 1, 3))
             self.assertTrue(all(p.startswith(inside) for p in r["groups"][0]["paths"]))
