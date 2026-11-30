@@ -118,6 +118,7 @@ class DataBase:
             GlobalSetting.create_table(conn)
             ImageEmbedding.create_table(conn)
             ImageEmbeddingFail.create_table(conn)
+            ImageHash.create_table(conn)
             TopicTitleCache.create_table(conn)
             TopicClusterCache.create_table(conn)
             UserTagPending.create_table(conn)
@@ -229,6 +230,10 @@ class Image:
         self.path = os.path.normpath(new_path)
         with closing(conn.cursor()) as cur:
             if force: # force update path
+                # the overwritten row takes its image hash and pairs with it
+                ImageHash.delete(
+                    cur, [r[0] for r in cur.execute("SELECT id FROM image WHERE path = ?", (self.path,)).fetchall()]
+                )
                 cur.execute("DELETE FROM image WHERE path = ?", (self.path,))
             cur.execute("UPDATE image SET path = ? WHERE id = ?", (self.path, self.id))
 
@@ -316,6 +321,7 @@ class Image:
             # so deletion works regardless of FK settings and keeps DB clean.
             cur.execute("DELETE FROM image_embedding WHERE image_id = ?", (int(image_id),))
             cur.execute("DELETE FROM image_embedding_fail WHERE image_id = ?", (int(image_id),))
+            ImageHash.delete(cur, [int(image_id)])
             cur.execute("DELETE FROM image_tag WHERE image_id = ?", (int(image_id),))
             cur.execute("DELETE FROM image WHERE id = ?", (image_id,))
             conn.commit()
@@ -350,6 +356,7 @@ class Image:
                             Tag.add_count(conn, tag_id, -n)
                         for table in ("image_tag", "image_embedding", "image_embedding_fail"):
                             cur.execute(f"DELETE FROM {table} WHERE image_id IN ({placeholders})", ids)
+                        ImageHash.delete(cur, ids)
                 commit_with_retry(conn)
                 removed += len(ids)
             except Exception as e:
@@ -377,6 +384,7 @@ class Image:
                     f"DELETE FROM image_embedding_fail WHERE image_id IN ({placeholders})",
                     image_ids,
                 )
+                ImageHash.delete(cur, image_ids)
                 cur.execute(
                     f"DELETE FROM image_tag WHERE image_id IN ({placeholders})",
                     image_ids,
@@ -657,6 +665,85 @@ class ImageEmbeddingFail:
     def delete(cls, conn: Connection, *, image_id: int, model: str):
         with closing(conn.cursor()) as cur:
             cur.execute("DELETE FROM image_embedding_fail WHERE image_id = ? AND model = ?", (int(image_id), str(model)))
+
+
+class ImageHash:
+    """
+    Pixel hash and perceptual hash per image, the basis of the image groups (scripts/iib/image_hash.py).
+
+    phash is NULL for flat images. A row is current only while its version is HASH_VERSION and its size and
+    date are those of the image row. status 'fail' records an image that could not be decoded (error says
+    why), so it is not retried on every run.
+
+    image_hash_pair holds the pairs of images whose pHashes are at most 12 bits apart (a < b are image ids).
+    paired is 0 until the image has been compared with the others; a new hash row starts unpaired.
+    """
+
+    @classmethod
+    def create_table(cls, conn: Connection):
+        with closing(conn.cursor()) as cur:
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS image_hash (
+                    image_id INTEGER PRIMARY KEY,
+                    pixel_sha TEXT,
+                    phash INTEGER,
+                    gray BLOB,
+                    version INTEGER NOT NULL,
+                    size INTEGER,
+                    date TEXT,
+                    status TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    error TEXT,
+                    paired INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (image_id) REFERENCES image(id)
+                )"""
+            )
+            try:
+                cur.execute("ALTER TABLE image_hash ADD COLUMN paired INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                # the column exists
+                pass
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS image_hash_pair (
+                    a INTEGER NOT NULL,
+                    b INTEGER NOT NULL,
+                    distance INTEGER NOT NULL,
+                    PRIMARY KEY (a, b)
+                ) WITHOUT ROWID"""
+            )
+            cur.execute("CREATE INDEX IF NOT EXISTS image_hash_pair_idx_b ON image_hash_pair(b)")
+
+    @classmethod
+    def delete_pairs(cls, cur, image_ids: List[int]) -> None:
+        for i in range(0, len(image_ids), 400):
+            batch = image_ids[i : i + 400]
+            marks = ",".join("?" * len(batch))
+            cur.execute(f"DELETE FROM image_hash_pair WHERE a IN ({marks}) OR b IN ({marks})", batch + batch)
+
+    @classmethod
+    def delete(cls, cur, image_ids: List[int]) -> None:
+        """Delete the hash rows of the images and the pairs they are part of. The caller commits."""
+        cls.delete_pairs(cur, image_ids)
+        for i in range(0, len(image_ids), 900):
+            batch = image_ids[i : i + 900]
+            cur.execute(f"DELETE FROM image_hash WHERE image_id IN ({','.join('?' * len(batch))})", batch)
+
+    @classmethod
+    def upsert_many(cls, conn: Connection, rows: List[tuple]) -> None:
+        """rows: (image_id, pixel_sha, phash, gray, version, size, date, status, error).
+
+        Rows of images that were deleted meanwhile are skipped. A stored row starts unpaired and its
+        pairs are dropped (the hash may have changed). The caller commits.
+        """
+        now = datetime.now().isoformat()
+        with closing(conn.cursor()) as cur:
+            cls.delete_pairs(cur, [r[0] for r in rows])
+            cur.executemany(
+                """INSERT OR REPLACE INTO image_hash
+                   (image_id, pixel_sha, phash, gray, version, size, date, status, error, updated_at)
+                   SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM image WHERE id = ?)""",
+                [(*r, now, r[0]) for r in rows],
+            )
 
 
 class TopicTitleCache:
