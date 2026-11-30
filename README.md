@@ -82,6 +82,7 @@ If you would like to support more software, please refer to: [parsers](https://g
   - Supported multi-select operations include: delete, move, copy, pack download, add tags, remove tags, move to another folder, copy to another folder, drag and drop.
   - You can keep the multi-select state by clicking the "Keep Multi-Select" button in the lower right corner, allowing you to perform multiple operations on the selected file collection conveniently.
 - Drag-and-drop into folders and safer move/copy (continue on error).
+- Remembers the sorting method per folder, subfolders inherit it, see [Sorting per folder](#sorting-per-folder).
 
 ### 🆚 image comparison (similar to Imgsli)
 - Provides a side-by-side comparison of two images.
@@ -241,6 +242,30 @@ https://user-images.githubusercontent.com/25872019/230768207-daab786b-d4ab-489f-
 ### Dark mode
 
 <img width="768" alt="image" src="https://user-images.githubusercontent.com/25872019/230064879-c95866ac-999d-4d4b-87ea-3e38c8479415.png">
+
+## Sorting per folder
+
+The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again.
+
+A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
+
+Example: your output folder holds one folder per day, and a few of them hold numbered series.
+
+```
+outputs/                  name descending   (chosen once: newest day first)
+├── 2024-05-01/           name descending   (inherited)
+│   └── storyboard/       name ascending    (chosen: shot 01, 02, 03 …)
+└── 2024-05-02/           name descending   (inherited, also for every new day folder)
+```
+
+Choosing a sorting method in the top-level overview of all folders makes it apply to every folder that has no choice of its own.
+
+In the global settings, under *Other*:
+
+- **Apply to all folders** (below *Default Sorting Method*) forgets all remembered choices, so every folder uses the default sorting method again. Open panes switch on their next change of folder. The button is disabled while nothing is remembered.
+- **Remember sorting per folder** turns the feature off and on. While it is off, IIB behaves as before: a new pane starts with the default sorting method and keeps the one you pick while you move between folders, and nothing is remembered. The choices made so far are kept and apply again once it is turned back on.
+
+The choices are saved with the other settings, on the server where IIB runs, so they are the same in every browser.
 
 ## Smart Organize
 
