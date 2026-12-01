@@ -3,9 +3,10 @@ from scripts.iib.db.datamodel  import DirCoverCache, DataBase
 from scripts.iib.tool import get_created_date_by_stat, get_formatted_date, is_valid_media_path, get_video_type, birthtime_sort_key_fn
 
 COVER_COUNT = 4
-# a folder without direct media tries at most this many subfolders per level (nesting: DirCoverCache.MAX_DEPTH)
+# a folder without direct media tries at most this many subfolders per level
 MAX_SUBFOLDERS = 32
-# upper bound of the subfolders one cover is built from; a cache hit costs one stat call each, plus one for the folder
+# upper bound of the folders (the folder itself included) one cover is built from, and so of the stat calls of a cache hit;
+# it also bounds the nesting
 MAX_DEP_DIRS = 64
 
 def get_top_4_media_info(folder_path):
@@ -34,22 +35,21 @@ def build_cover(folder_path):
     A folder with direct media takes its own files. Otherwise the cover is composed from its
     subfolders: the first item of each of the first 4 subfolders with a cover, then the second
     items, and so on, until 4 items. Subtrees are disjoint, so the items cannot repeat.
-    At most MAX_DEP_DIRS subfolders are visited; the rest of the tree does not take part.
+    At most MAX_DEP_DIRS folders are visited; the rest of the tree does not take part.
 
     返回值:
-    tuple: (媒体文件列表, {参与计算的子文件夹路径: 扫描前的 mtime_ns})
+    tuple: (媒体文件列表, {参与计算的文件夹路径(含自身): 扫描前的 mtime_ns})
     """
     dep_dirs = {}
-    return _compose_cover(folder_path, 0, dep_dirs), dep_dirs
+    return _compose_cover(folder_path, dep_dirs), dep_dirs
 
-def _compose_cover(folder_path, depth, dep_dirs):
-    if depth > 0:
-        # taken before the scan, so a change during the scan shows up as a changed mtime later
-        dep_dirs[folder_path] = os.stat(folder_path).st_mtime_ns
+def _compose_cover(folder_path, dep_dirs):
+    # taken before the scan, so a change during the scan shows up as a changed mtime later
+    dep_dirs[folder_path] = os.stat(folder_path).st_mtime_ns
     with os.scandir(folder_path) as it:
         entries = sorted(it, key=birthtime_sort_key_fn, reverse=True)
     media_files = get_media_files_from_entries(entries)
-    if media_files or depth >= DirCoverCache.MAX_DEPTH:
+    if media_files:
         return media_files
 
     subfolders = [e for e in entries if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
@@ -58,7 +58,7 @@ def _compose_cover(folder_path, depth, dep_dirs):
         if len(dep_dirs) >= MAX_DEP_DIRS:
             break
         try:
-            cover = _compose_cover(entry.path, depth + 1, dep_dirs)
+            cover = _compose_cover(entry.path, dep_dirs)
         except OSError:  # vanished or unreadable while building
             continue
         if cover:

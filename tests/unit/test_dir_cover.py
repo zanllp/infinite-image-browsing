@@ -155,12 +155,12 @@ class ComposeTest(_CoverTestCase):
         self.png("visible", "y.png")
         self.assertEqual(self.cover(), ["visible/y.png"])
 
-    def test_depth_limit(self):
-        # folders at depth 1..8 compose; depth 8 takes only its own media, so a file in depth 9 is out of reach
-        chain = [f"d{i}" for i in range(1, 10)]
-        self.png(*chain[:8], "reach.png")
-        self.png(*chain, "out_of_reach.png")
-        self.assertEqual(self.cover(), ["d1/d2/d3/d4/d5/d6/d7/d8/reach.png"])
+    def test_nesting_is_bounded_by_the_budget(self):
+        # a chain of folders longer than the budget: the bottom is out of reach
+        self.png(*[f"d{i}" for i in range(MAX_DEP_DIRS + 6)], "out_of_reach.png")
+        self.assertEqual(self.cover(), [])
+        self.png(*[f"e{i}" for i in range(10)], "reach.png")
+        self.assertEqual(self.cover(), ["e0/e1/e2/e3/e4/e5/e6/e7/e8/e9/reach.png"])
 
 
 class InvalidationTest(_CoverTestCase):
@@ -185,16 +185,34 @@ class InvalidationTest(_CoverTestCase):
         shutil.rmtree(os.path.join(self.root, "b"))
         self.assertEqual(self.cover(), ["a/1.png"])
 
-    def test_parent_recomputes_when_subfolder_was_rebuilt_elsewhere(self):
-        # day has only the subfolder z, so its cover is built from z
+    def test_parent_recomputes_when_only_subfolder_changed(self):
+        # day has only the subfolder z, so its cover is built from z; day's own mtime does not change
         old = self.png("day", "z", "old.png")
         self.assertEqual(self.cover("day"), ["day/z/old.png"])
-        # z changes after day was built; asking for z rebuilds z (fresh row), day's own mtime does not change
         os.remove(old)
         self.png("day", "z", "new.png")
-        self.assertEqual(self.cover("day", "z"), ["day/z/new.png"])
-        # day must notice that z was rebuilt after day was built, not keep the deleted file
+        self.future("day", "z")
         self.assertEqual(self.cover("day"), ["day/z/new.png"])
+
+    def test_change_during_the_build_is_seen_by_the_next_request(self):
+        self.png("a", "1.png")
+        real = os.scandir
+        created = []
+
+        def scandir_then_change(path):
+            with real(path) as it:
+                entries = list(it)  # the scan of the folder is over ...
+            if path == self.root and not created:
+                created.append(self.png("new_day", "x.png"))  # ... when this appears
+                t = time.time() - 50  # a real change, older than the cache row the build is about to write
+                os.utime(self.root, (t, t))
+            scan = mock.MagicMock()
+            scan.__enter__.return_value = iter(entries)
+            return scan
+
+        with mock.patch("scripts.iib.dir_cover_cache.os.scandir", scandir_then_change):
+            self.cover()
+        self.assertEqual(sorted(self.cover()), ["a/1.png", "new_day/x.png"])
 
     def test_unchanged_tree_is_served_from_cache(self):
         self.png("a", "1.png")
@@ -231,15 +249,15 @@ class BoundTest(_CoverTestCase):
             cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (self.root,))
             deps = json.loads(cur.fetchone()[0])
         self.assertLessEqual(len(deps), MAX_DEP_DIRS)
-        # the dependencies plus the folder itself
-        self.assertLessEqual(self.stat_calls(lambda: self.cover()), MAX_DEP_DIRS + 1)
+        with mock.patch("scripts.iib.dir_cover_cache.os.scandir", side_effect=AssertionError("rebuilt")):
+            self.assertLessEqual(self.stat_calls(lambda: self.cover()), MAX_DEP_DIRS)
 
     def test_budget_stops_the_build(self):
         for name in "abcdef":
             self.png(name, "1.png")
-        with mock.patch("scripts.iib.dir_cover_cache.MAX_DEP_DIRS", 2):
+        with mock.patch("scripts.iib.dir_cover_cache.MAX_DEP_DIRS", 3):
             got = self.cover()
-        # only two subfolders were visited; the rest of the tree does not take part
+        # the folder and two subfolders were visited; the rest of the tree does not take part
         self.assertEqual(len(got), 2)
 
     def test_hit_cost_does_not_depend_on_unvisited_tree(self):
@@ -248,7 +266,7 @@ class BoundTest(_CoverTestCase):
         for i in range(200):
             self.folder("a", "x", f"f{i}")
         self.assertEqual(self.cover(), ["a/1.png"])
-        # the folder itself and its one dependency 'a'
+        # the folder itself and its one subfolder 'a'
         self.assertEqual(self.stat_calls(lambda: self.cover()), 2)
 
     def test_vanished_folder_during_build_is_skipped(self):
@@ -279,8 +297,8 @@ class LegacyRowTest(_CoverTestCase):
         with closing(self.conn.cursor()) as cur:
             cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (self.root,))
             deps = json.loads(cur.fetchone()[0])
-        self.assertEqual(list(deps), [os.path.join(self.root, "a")])
-        self.assertEqual(deps[os.path.join(self.root, "a")], os.stat(os.path.join(self.root, "a")).st_mtime_ns)
+        self.assertEqual(sorted(deps), [self.root, os.path.join(self.root, "a")])
+        self.assertEqual(deps[self.root], os.stat(self.root).st_mtime_ns)
 
     def test_row_with_list_dep_dirs_is_rebuilt_once(self):
         self.png("a", "1.png")

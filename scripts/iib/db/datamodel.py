@@ -1663,9 +1663,6 @@ class ExtraPath:
                 pass
 
 class DirCoverCache:
-    # bounds for the cover of a folder without direct media, see dir_cover_cache.py
-    MAX_DEPTH = 8
-
     @classmethod
     def create_table(cls, conn):
         with closing(conn.cursor()) as cur:
@@ -1685,32 +1682,22 @@ class DirCoverCache:
     @classmethod
     def is_cache_expired(cls, conn, folder_path):
         """
-        Expired if the folder itself changed, or if one of the subfolders its cover was built from changed or
-        is gone (a change below a subfolder does not touch the parent's mtime). dep_dirs maps each of them
-        to its mtime_ns at build time; it is bounded (dir_cover_cache.MAX_DEP_DIRS), so this costs at most
-        that many stat calls, whatever the size of the tree. Rows without such a map (written before the
-        column existed) are expired once, so that they are rebuilt with it.
+        Expired unless the folder and every subfolder its cover was built from still have the mtime they had
+        before the build (dep_dirs, the folder itself included). A change below a subfolder does not touch the
+        parent's mtime, which is why the subfolders are listed. The map is bounded
+        (dir_cover_cache.MAX_DEP_DIRS), so this costs at most that many stat calls, whatever the size of the
+        tree. Rows of earlier formats (NULL, a list, a map without the folder itself) are rebuilt once.
         """
         with closing(conn.cursor()) as cur:
-            cur.execute("SELECT modified_time, dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
+            cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
             row = cur.fetchone()
-        if not row or row[1] is None:
+        deps = json.loads(row[0]) if row and row[0] else None
+        if not isinstance(deps, dict) or folder_path not in deps:
             return True
-
-        cached_time = datetime.fromisoformat(row[0])
-        folder_modified_time = os.path.getmtime(folder_path)
-        if datetime.fromtimestamp(folder_modified_time) > cached_time:
+        try:
+            return any(os.stat(p).st_mtime_ns != m for p, m in deps.items())
+        except OSError:
             return True
-        deps = json.loads(row[1])
-        if not isinstance(deps, dict):  # an earlier format, rebuilt once
-            return True
-        for dep, mtime_ns in deps.items():
-            try:
-                if os.stat(dep).st_mtime_ns != mtime_ns:
-                    return True
-            except OSError:
-                return True
-        return False
 
     @classmethod
     def cache_media_files(cls, conn, folder_path, media_files, dep_dirs=None):

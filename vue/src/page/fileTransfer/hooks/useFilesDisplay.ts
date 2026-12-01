@@ -179,7 +179,6 @@ export function useFilesDisplay ({ fetchNext }: {fetchNext?: () => Promise<any>}
   useGlobalEventListen('tagsInvalidated', fetchViewableAreaTags)
 
   state.useEventListen('refresh', async () => {
-    markDirCoversStale()
     state.eventEmitter.emit('viewableAreaFilesChange')
   })
 
