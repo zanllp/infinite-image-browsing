@@ -1438,7 +1438,10 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             check_path_trust(path)
         res = {}
         for path in req.paths:
-            res[path] = get_top_4_media_info(path)
+            try:
+                res[path] = get_top_4_media_info(path)
+            except OSError:  # e.g. the folder is gone since the list was loaded
+                res[path] = []
         return res
 
     db_api_base = api_base + "/db"
