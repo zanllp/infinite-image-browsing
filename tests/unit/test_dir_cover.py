@@ -14,6 +14,7 @@ import struct
 import tempfile
 import time
 import unittest
+from unittest import mock
 import zlib
 from contextlib import closing
 
@@ -24,7 +25,7 @@ os.environ["IIB_DB_PATH"] = _DB_PATH
 os.environ["IIB_DB_FILE_BACKUP_DELAY"] = "9999"
 
 from scripts.iib.db.datamodel import DataBase, DirCoverCache
-from scripts.iib.dir_cover_cache import get_top_4_media_info
+from scripts.iib.dir_cover_cache import MAX_DEP_DIRS, get_top_4_media_info
 
 _saved_db_path = DataBase.path
 
@@ -206,6 +207,62 @@ class InvalidationTest(_CoverTestCase):
         self.assertEqual(self.cover(), ["cached.png"])
 
 
+class BoundTest(_CoverTestCase):
+    def stat_calls(self, fn):
+        """Run fn and count the os.stat calls the cache check makes."""
+        calls = []
+        real = os.stat
+
+        def counting(path, *a, **kw):
+            calls.append(path)
+            return real(path, *a, **kw)
+
+        with mock.patch("scripts.iib.db.datamodel.os.stat", counting):
+            fn()
+        return len(calls)
+
+    def test_dependencies_and_cache_hit_are_bounded(self):
+        # 31 x 100 folders without any media: the worst case of the earlier, unbounded walk
+        for i in range(31):
+            for j in range(100):
+                self.folder(f"m{i:02d}", f"r{j:03d}")
+        self.assertEqual(self.cover(), [])
+        with closing(self.conn.cursor()) as cur:
+            cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (self.root,))
+            deps = json.loads(cur.fetchone()[0])
+        self.assertLessEqual(len(deps), MAX_DEP_DIRS)
+        # the dependencies plus the folder itself
+        self.assertLessEqual(self.stat_calls(lambda: self.cover()), MAX_DEP_DIRS + 1)
+
+    def test_budget_stops_the_build(self):
+        for name in "abcdef":
+            self.png(name, "1.png")
+        with mock.patch("scripts.iib.dir_cover_cache.MAX_DEP_DIRS", 2):
+            got = self.cover()
+        # only two subfolders were visited; the rest of the tree does not take part
+        self.assertEqual(len(got), 2)
+
+    def test_hit_cost_does_not_depend_on_unvisited_tree(self):
+        # 'a' has direct media, so the 200 folders below 'x' take no part in the cover
+        self.png("a", "1.png")
+        for i in range(200):
+            self.folder("a", "x", f"f{i}")
+        self.assertEqual(self.cover(), ["a/1.png"])
+        # the folder itself and its one dependency 'a'
+        self.assertEqual(self.stat_calls(lambda: self.cover()), 2)
+
+    def test_vanished_folder_during_build_is_skipped(self):
+        self.png("a", "1.png")
+        self.png("b", "2.png")
+        real = os.stat
+        def flaky(path, *a, **kw):
+            if os.path.basename(path) == "b":
+                raise FileNotFoundError(path)
+            return real(path, *a, **kw)
+        with mock.patch("scripts.iib.dir_cover_cache.os.stat", flaky):
+            self.assertEqual(self.cover(), ["a/1.png"])
+
+
 class LegacyRowTest(_CoverTestCase):
     def test_row_with_null_dep_dirs_is_rebuilt_once(self):
         self.png("a", "1.png")
@@ -221,7 +278,21 @@ class LegacyRowTest(_CoverTestCase):
         self.assertEqual(self.cover(), ["a/1.png"])
         with closing(self.conn.cursor()) as cur:
             cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (self.root,))
-            self.assertEqual(json.loads(cur.fetchone()[0]), [os.path.join(self.root, "a")])
+            deps = json.loads(cur.fetchone()[0])
+        self.assertEqual(list(deps), [os.path.join(self.root, "a")])
+        self.assertEqual(deps[os.path.join(self.root, "a")], os.stat(os.path.join(self.root, "a")).st_mtime_ns)
+
+    def test_row_with_list_dep_dirs_is_rebuilt_once(self):
+        self.png("a", "1.png")
+        os.utime(self.root, (946684800, 946684800))
+        with closing(self.conn.cursor()) as cur:
+            cur.execute(
+                "INSERT INTO dir_cover_cache (folder_path, modified_time, media_files, dep_dirs) VALUES (?, ?, '[]', ?)",
+                (self.root, time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 5)),
+                 json.dumps([os.path.join(self.root, "a")])),
+            )
+        self.conn.commit()
+        self.assertEqual(self.cover(), ["a/1.png"])
 
     def test_create_table_adds_column_to_old_table(self):
         conn = sqlite3.connect(":memory:")
