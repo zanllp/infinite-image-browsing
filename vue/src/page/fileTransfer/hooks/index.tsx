@@ -80,11 +80,13 @@ export const { useHookShareState } = createTypedShareStateHook(
       }
     })
     // Automatic: a folder shows its remembered sorting. Assigns the ref directly, so it is never saved as a user choice.
-    // Runs sync, so in walk mode the method is resolved before the walker watch above rebuilds (one build, right method).
+    // In walk mode it runs before the walker watch above (a watcher of a computed is queued first), so the walker is
+    // built once, with the resolved method. Not sync: Vue 3.3 triggers in the middle of stack.value.pop() (after deleting
+    // the last page, before setting the length), and currLocation would throw on that stack out of back().
     watch(currLocation, (loc) => {
       if (images.value || !loc || !global.rememberSortPerFolder) return
       sortMethod.value = resolveFolderSort(global.folderSortMethods, loc, global.defaultSortingMethod)
-    }, { immediate: true, flush: 'sync' })
+    }, { immediate: true })
     // User-facing: the select writes here; the choice is saved for the current folder.
     const userSortMethod = computed({
       get: () => sortMethod.value,
