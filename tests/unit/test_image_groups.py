@@ -1319,6 +1319,25 @@ class VariantRoutesTest(_ApiCase):
         self.assertEqual((r["group_count"], r["groups"][0]["size"]), (1, 4))
         self.assertEqual(self.variants("params", multi_folder=True)["group_count"], 0)
 
+    def test_folders_compare_in_the_case_of_the_platform(self):
+        for k, folder in enumerate(("Fox", "fox", "FOX"), 1):
+            self.gen_file(f"{folder}/x{k}.png", gen("a red fox", k))
+        fox = self.path("fox")
+        self.assertEqual(self.variants(folder_paths=[fox])["total"], 1)
+        self.assertEqual(self.variants(multi_folder=True)["group_count"], 1)
+        with patch.object(image_groups, "_normcase", str.lower):  # as on Windows
+            self.assertEqual(self.variants(folder_paths=[fox])["total"], 3)
+            self.assertEqual(self.variants(multi_folder=True)["group_count"], 0)
+
+    def test_several_folders_are_checked_again_after_files_are_gone(self):
+        for name, seed in (("a/x1", 1), ("a/x2", 2), ("b/y1", 3)):
+            self.gen_file(f"{name}.png", gen("a red fox", seed))
+        self.assertEqual(len(self.variants(min_seeds=2, multi_folder=True)["groups"]), 1)
+        os.remove(self.path("b/y1.png"))
+        r = self.variants(min_seeds=2, multi_folder=True)
+        self.assertEqual((r["group_count"], r["groups"]), (1, []))  # counts are those of the stored groups
+        self.assertEqual(self.variants(min_seeds=2)["groups"][0]["size"], 2)
+
     def test_groups_are_computed_once_per_data_for_both_kinds(self):
         ids = [self.gen_file(f"c{k}.png", gen("a red fox", k)) for k in (1, 2, 3)]
         self.gen_file("other.png", gen("a blue bird", 1))
