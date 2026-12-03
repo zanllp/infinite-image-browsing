@@ -43,7 +43,7 @@ import time
 import uuid
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel
@@ -637,15 +637,27 @@ def order_variant_members(rows: Sequence[Tuple[Image, Optional[bytes]]]) -> List
     return [with_gray[o] for o in order] + rest
 
 
+_normcase = os.path.normcase  # own name: tests stand in for Windows
+
+
+def _path_key(path: str) -> str:
+    """A path as compared: normalized, case-insensitive where the platform is (Windows)."""
+    return _normcase(os.path.normpath(path))
+
+
 def _norm_folders(folder_paths: Optional[List[str]]) -> List[str]:
-    return sorted({os.path.normpath(p.strip()) for p in folder_paths or [] if p and p.strip()})
+    return sorted({_path_key(p.strip()) for p in folder_paths or [] if p and p.strip()})
 
 
 def _in_folders(path: str, folders: List[str]) -> bool:
     if not folders:
         return True
-    p = os.path.normpath(path)
+    p = _path_key(path)
     return any(p == f or p.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
+
+
+def _spans_folders(paths: Iterable[str]) -> bool:
+    return len({_path_key(os.path.dirname(p)) for p in paths}) > 1
 
 
 def _variant_rows(conn, keep: Callable[[str], bool]):
@@ -752,7 +764,7 @@ def compute_variants(
         g
         for g in by_kind[kind]
         if max(g.variant) + 1 >= need
-        and (not multi_folder or len({os.path.dirname(paths[i]) for i in g.members}) > 1)
+        and (not multi_folder or _spans_folders(paths[i] for i in g.members))
     ]
     # counts and paging as in compute_groups: a page leaves out members whose file is gone and groups that fall
     # below two images or below the needed variants; the offset moves on by the groups of the list
@@ -769,6 +781,8 @@ def compute_variants(
         if len(kept) < 2 or variant_count < need:
             continue
         rows = [loaded[ids[i]] for i, _v in kept]
+        if multi_folder and not _spans_folders(img.path for img, _g in rows):
+            continue  # the members in the other folders are gone
         images = [rows[o][0] for o in order_variant_members(rows)]
         out.append(
             {
