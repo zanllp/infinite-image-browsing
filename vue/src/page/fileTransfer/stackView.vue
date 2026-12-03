@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DownOutlined, LeftCircleOutlined, RightCircleOutlined, ArrowLeftOutlined } from '@/icon'
+import { DownOutlined, LeftCircleOutlined, RightCircleOutlined, ArrowLeftOutlined, SortAscendingOutlined } from '@/icon'
 import { useGlobalStore } from '@/store/useGlobalStore'
 import { useTiktokStore } from '@/store/useTiktokStore'
 import {
@@ -26,13 +26,13 @@ import fullScreenContextMenu from './fullScreenContextMenu.vue'
 import BaseFileListInfo from '@/components/BaseFileListInfo.vue'
 import { copy2clipboardI18n, globalEvents } from '@/util'
 import { openFolder, flattenFolder } from '@/api'
-import { sortMethods } from './fileSort'
+import { sortMethods, sortMethodMap } from './fileSort'
 import { isTauri } from '@/util/env'
 import MultiSelectKeep from '@/components/MultiSelectKeep.vue'
 import { openSmartOrganizeConfig } from '@/util/smartOrganize'
 import { Modal, message } from 'ant-design-vue'
 import { t } from '@/i18n'
-import { h, ref, watch, onMounted, nextTick } from 'vue'
+import { h, ref, computed, watch, onMounted, nextTick } from 'vue'
 import { normalize } from '@/util/path'
 import FullscreenPreview from './FullscreenPreview.vue'
 
@@ -72,6 +72,7 @@ const {
   moreActionsDropdownShow,
   sortedFiles,
   sortMethod,
+  folderSortHint,
   itemSize,
   loadNextDir,
   loadNextDirLoading,
@@ -87,6 +88,13 @@ const { previewIdx, onPreviewVisibleChange, previewing, previewImgMove, canPrevi
 const tiktokStore = useTiktokStore()
 const { showMenuIdx } = useMobileOptimization()
 const { onClearAllSelected, onReverseSelect, onSelectAll } = useKeepMultiSelect()
+const folderSortTip = computed(() => {
+  const hint = folderSortHint.value
+  if (!hint) return ''
+  const method = sortMethodMap()[hint.method]
+  if (hint.own) return t('folderSortOwnTip', { method })
+  return t('folderSortInheritedTip', { method, folder: hint.from === '/' ? t('root') : hint.from })
+})
 const { getGenDiff, changeIndchecked, seedChangeChecked, getRawGenParams, getGenDiffWatchDep } = useGenInfoDiff()
 
 // 双击空白处返回容易误触，暂时禁用
@@ -329,6 +337,9 @@ onMounted(() => {
               </a-menu>
             </template>
           </a-dropdown>
+          <a-tooltip v-if="folderSortHint" :title="folderSortTip">
+            <SortAscendingOutlined class="folder-sort-hint" />
+          </a-tooltip>
           <a-dropdown :trigger="['click']" v-model:visible="moreActionsDropdownShow" placement="bottomLeft"
             :getPopupContainer="(trigger: any) => trigger.parentNode as HTMLDivElement">
             <a class="opt" @click.prevent>
@@ -506,6 +517,13 @@ onMounted(() => {
 
   a.opt {
     margin-left: 8px;
+  }
+
+  .folder-sort-hint {
+    margin-left: 8px;
+    font-size: 12px;
+    opacity: 0.5;
+    cursor: default;
   }
 }
 

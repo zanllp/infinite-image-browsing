@@ -14,7 +14,7 @@ import * as Path from '@/util/path'
 import { useTagStore } from '@/store/useTagStore'
 import { useBatchDownloadStore } from '@/store/useBatchDownloadStore'
 import { Walker } from '../walker'
-import { applyFolderSortChoice, normalizeFolderKey, resolveFolderSort } from '../folderSort'
+import { applyFolderSortChoice, normalizeFolderKey, resolveFolderSort, resolveFolderSortHint, type FolderSortHint } from '../folderSort'
 import { getVisibleRange } from '@/util/scroller'
 
 export const stackCache = new Map<string, Page[]>()
@@ -100,6 +100,12 @@ export const { useHookShareState } = createTypedShareStateHook(
       }
     })
 
+    // Toolbar hint: shown only when the pane's method differs from the default and comes from a remembered entry.
+    const folderSortHint = computed<FolderSortHint | null>(() => {
+      if (images.value || !global.rememberSortPerFolder || !currLocation.value) return null
+      return resolveFolderSortHint(global.folderSortMethods, currLocation.value, sortMethod.value, global.defaultSortingMethod)
+    })
+
     const deletedFiles = reactive(new Set<string>())
     watch(currPage, () => deletedFiles.clear())
     const sortedFiles = computed(() => {
@@ -169,6 +175,7 @@ export const { useHookShareState } = createTypedShareStateHook(
       currPage,
       stack,
       sortMethod: userSortMethod,
+      folderSortHint,
       sortedFiles,
       scroller,
       stackViewEl: ref<HTMLDivElement>(),

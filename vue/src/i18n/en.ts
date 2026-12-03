@@ -283,6 +283,8 @@ You can specify which snapshot to restore to when starting IIB in the global set
   edit: 'Edit',
   defaultSortingMethod: 'Default Sorting Method',
   rememberSortPerFolder: 'Remember sorting per folder',
+  folderSortOwnTip: '{method} · set on this folder',
+  folderSortInheritedTip: '{method} · inherited from {folder}',
   applySortToAllFolders: 'Apply to all folders',
   applySortToAllFoldersConfirm: 'Reset the sorting of all folders to the default sorting method?',
   defaultViewMode: 'Default View Mode',

@@ -397,6 +397,8 @@ export const zhHans = {
   dontShowAgain: '不再显示',
   defaultSortingMethod: '默认排序方法',
   rememberSortPerFolder: '按文件夹记住排序方式',
+  folderSortOwnTip: '{method} · 在此文件夹中设置',
+  folderSortInheritedTip: '{method} · 继承自 {folder}',
   applySortToAllFolders: '应用到所有文件夹',
   applySortToAllFoldersConfirm: '将所有文件夹的排序重置为默认排序方式？',
   defaultViewMode: '默认查看模式',

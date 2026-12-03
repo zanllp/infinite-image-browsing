@@ -404,6 +404,8 @@ export const zhHant: Partial<IIBI18nMap> = {
   dontShowAgain: '不再顯示',
   defaultSortingMethod: '默認排序方法',
   rememberSortPerFolder: '按資料夾記住排序方式',
+  folderSortOwnTip: '{method} · 在此資料夾中設定',
+  folderSortInheritedTip: '{method} · 繼承自 {folder}',
   applySortToAllFolders: '套用到所有資料夾',
   applySortToAllFoldersConfirm: '將所有資料夾的排序重設為預設排序方式？',
   defaultViewMode: '默認檢視模式',

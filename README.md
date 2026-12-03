@@ -251,6 +251,8 @@ A choice applies to the folder and everything below it, until a subfolder has a 
 
 Picking the method a folder would inherit anyway removes its own choice instead, so the folder inherits again, including later changes to its parent.
 
+When a folder's sorting differs from the default, a small icon in the toolbar shows it; its tooltip says whether the choice is set on this folder or inherited, and from which folder.
+
 Example: your output folder holds one folder per day, and a few of them hold numbered series.
 
 ```

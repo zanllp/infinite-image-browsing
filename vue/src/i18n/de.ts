@@ -201,6 +201,8 @@ export const de: Partial<IIBI18nMap> = {
   viewMode: 'Ansichtsmodus',
   sortingMethod: 'Sortiermethode',
   rememberSortPerFolder: 'Sortierung je Ordner merken',
+  folderSortOwnTip: '{method} · für diesen Ordner gesetzt',
+  folderSortInheritedTip: '{method} · geerbt von {folder}',
   applySortToAllFolders: 'Für alle Ordner anwenden',
   applySortToAllFoldersConfirm: 'Die Sortierung aller Ordner auf die Standard-Sortierung zurücksetzen?',
   copyPath: 'Pfad kopieren',
