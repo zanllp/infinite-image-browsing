@@ -494,7 +494,8 @@ class VariantGroupingTest(unittest.TestCase):
         self.assertEqual([(x.members, x.variant) for x in self.groups(exifs, "seed")], [([0, 1, 2, 3, 4], [0, 0, 0, 0, 1])])
 
     def test_images_without_a_seed_take_no_part(self):
-        # the built-in ComfyUI parser writes no seed: nothing says the seeds are the same, or different
+        # a ComfyUI image without a seed (the older code writes none): nothing says the seeds
+        # are the same, or different
         comfy = ["p\nSteps: 20, Sampler: euler, Model: m1, Source Identifier: ComfyUI",
                  "p\nSteps: 30, Sampler: euler, Model: m1, Source Identifier: ComfyUI"]
         self.assertEqual(self.groups(comfy, "params"), [])
