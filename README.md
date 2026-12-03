@@ -249,9 +249,9 @@ The sorting method you pick for a folder (pane settings → *Sorting method*) is
 
 A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
 
-Picking the method a folder would inherit anyway removes its own choice instead, so the folder inherits again, including later changes to its parent.
+Picking the method a folder would inherit anyway removes its own choice instead, so the folder inherits again, including later changes above it.
 
-When a folder's sorting differs from the default, a small icon in the toolbar shows it; its tooltip says whether the choice is set on this folder or inherited, and from which folder.
+When a folder's sorting differs from the *Default Sorting Method*, a small icon in the toolbar shows it; its tooltip says whether the choice is set on this folder or inherited, and from which folder.
 
 Example: your output folder holds one folder per day, and a few of them hold numbered series.
 

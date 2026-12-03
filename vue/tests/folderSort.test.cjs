@@ -181,3 +181,21 @@ test('resolveFolderSortHint: inherited from the root and on Windows', () => {
   const winOwn = resolveFolderSortHint({ 'C:/a': 'name-asc' }, 'C:\\a\\', 'name-asc', 'date-desc')
   assert.equal(winOwn.own, true)
 })
+
+test('resolveFolderSortHint in a computed: a new, nearer entry is noticed', async () => {
+  // the hint of a pane must follow entries that other panes add to the shared map
+  const vue = require('vue')
+  const map = vue.reactive({ '/a': 'name-asc' })
+  const hint = vue.computed(() => resolveFolderSortHint(map, '/a/b', 'name-asc', 'date-desc'))
+  assert.equal(hint.value.from, '/a')
+  map['/a/b'] = 'size-desc'
+  assert.equal(hint.value, null)
+  delete map['/a/b']
+  assert.equal(hint.value.from, '/a')
+
+  const empty = vue.reactive({})
+  const fromRoot = vue.computed(() => resolveFolderSortHint(empty, '/x', 'name-asc', 'date-desc'))
+  assert.equal(fromRoot.value, null)
+  empty['/'] = 'name-asc'
+  assert.equal(fromRoot.value.from, '/')
+})

@@ -36,7 +36,7 @@ function parentFolderKey (key: string): string {
 }
 
 /** Where a folder's sorting method comes from: the key of the entry, or null for the fallback. */
-export interface FolderSortSource {
+interface FolderSortSource {
   method: SortMethod
   from: string | null
 }
@@ -60,7 +60,20 @@ export function resolveFolderSort (map: Record<string, SortMethod>, folder: stri
 
 /** Like resolveFolderSort, but also tells which entry the method comes from. */
 export function resolveFolderSortSource (map: Record<string, SortMethod>, folder: string, fallback: SortMethod): FolderSortSource {
-  return resolveFrom(map, normalizeFolderKey(folder), fallback, true)
+  let key = normalizeFolderKey(folder)
+  while (key) {
+    // read first: a reactive map tracks the key even while it is missing, so a computed notices a new entry
+    const method = map[key]
+    if (Object.prototype.hasOwnProperty.call(map, key)) {
+      return { method, from: key }
+    }
+    const parent = parentFolderKey(key)
+    if (parent === key) {
+      break
+    }
+    key = parent
+  }
+  return { method: fallback, from: null }
 }
 
 /**
@@ -68,7 +81,9 @@ export function resolveFolderSortSource (map: Record<string, SortMethod>, folder
  * else the fallback. Its own entry is skipped.
  */
 export function resolveInheritedSort (map: Record<string, SortMethod>, folder: string, fallback: SortMethod): SortMethod {
-  return resolveFrom(map, normalizeFolderKey(folder), fallback, false).method
+  const key = normalizeFolderKey(folder)
+  const parent = parentFolderKey(key)
+  return parent === key ? fallback : resolveFolderSort(map, parent, fallback)
 }
 
 /**
@@ -90,7 +105,7 @@ export function applyFolderSortChoice (map: Record<string, SortMethod>, folder: 
 
 /**
  * The toolbar hint for a folder: null when the pane's method equals the fallback (or is not what the
- * map gives this folder, e.g. right after a change that is not saved), else the method with its source.
+ * map gives this folder, e.g. after "Apply to all folders" or a change in another pane), else the method with its source.
  */
 export function resolveFolderSortHint (map: Record<string, SortMethod>, folder: string, current: SortMethod, fallback: SortMethod): FolderSortHint | null {
   if (current === fallback) {
@@ -101,25 +116,4 @@ export function resolveFolderSortHint (map: Record<string, SortMethod>, folder: 
     return null
   }
   return { method: current, from: source.from, own: source.from === normalizeFolderKey(folder) }
-}
-
-function resolveFrom (map: Record<string, SortMethod>, normalizedKey: string, fallback: SortMethod, includeOwn: boolean): FolderSortSource {
-  let key = normalizedKey
-  if (!includeOwn) {
-    key = parentFolderKey(key)
-    if (key === normalizedKey) {
-      return { method: fallback, from: null }
-    }
-  }
-  while (key) {
-    if (Object.prototype.hasOwnProperty.call(map, key)) {
-      return { method: map[key], from: key }
-    }
-    const parent = parentFolderKey(key)
-    if (parent === key) {
-      break
-    }
-    key = parent
-  }
-  return { method: fallback, from: null }
 }
