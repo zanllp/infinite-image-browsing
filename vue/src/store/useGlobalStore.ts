@@ -220,6 +220,8 @@ export const presistKeys = [
   'darkModeControl',
   'dontShowAgainNewImgOpts',
   'defaultSortingMethod',
+  'folderSortMethods',
+  'rememberSortPerFolder',
   'defaultGridCellWidth',
   'dontShowAgain',
   'lang',
@@ -267,6 +269,9 @@ export const useGlobalStore = defineStore(
     const enableThumbnail = ref(true)
     const gridThumbnailResolution = ref(512)
     const defaultSortingMethod = ref(SortMethod.CREATED_TIME_DESC)
+    /** sorting chosen by the user per folder (key: normalized folder path) */
+    const folderSortMethods = ref<Record<string, SortMethod>>({})
+    const rememberSortPerFolder = ref(true)
     const defaultGridCellWidth = ref(256)
 
     try {
@@ -459,6 +464,8 @@ export const useGlobalStore = defineStore(
       showTiktokNavigator,
       darkModeControl,
       defaultSortingMethod,
+      folderSortMethods,
+      rememberSortPerFolder,
       defaultGridCellWidth,
       defaultChangeIndchecked: ref(true),
       defaultSeedChangeChecked: ref(false),
