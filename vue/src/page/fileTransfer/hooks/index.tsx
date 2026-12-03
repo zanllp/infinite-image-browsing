@@ -68,6 +68,15 @@ export const { useHookShareState } = createTypedShareStateHook(
     })
     const sortMethod = ref(global.defaultSortingMethod)
     const walker = ref(props.value.mode == 'walk' ? new Walker(props.value.path!, sortMethod.value) : undefined)
+    // Automatic: a folder shows its remembered sorting. Assigns the ref directly, so it is never saved as a user choice.
+    // Declared before the walker watch below, so in walk mode it runs first and the walker is built once, with the
+    // resolved method, instead of twice (default sorting, then the remembered one). Not sync: Vue 3.3 triggers in the
+    // middle of stack.value.pop() (after deleting the last page, before setting the length), and currLocation would
+    // throw on that stack out of back().
+    watch(currLocation, (loc) => {
+      if (images.value || !loc || !global.rememberSortPerFolder) return
+      sortMethod.value = resolveFolderSort(global.folderSortMethods, loc, global.defaultSortingMethod)
+    }, { immediate: true })
     watch([() => props.value.mode, () => props.value.path, sortMethod], async ([mode, path, method]) => {
       if (mode === 'walk') {
         walker.value = new Walker(path!, method)
@@ -79,14 +88,6 @@ export const { useHookShareState } = createTypedShareStateHook(
         walker.value = undefined
       }
     })
-    // Automatic: a folder shows its remembered sorting. Assigns the ref directly, so it is never saved as a user choice.
-    // In walk mode it runs before the walker watch above (a watcher of a computed is queued first), so the walker is
-    // built once, with the resolved method. Not sync: Vue 3.3 triggers in the middle of stack.value.pop() (after deleting
-    // the last page, before setting the length), and currLocation would throw on that stack out of back().
-    watch(currLocation, (loc) => {
-      if (images.value || !loc || !global.rememberSortPerFolder) return
-      sortMethod.value = resolveFolderSort(global.folderSortMethods, loc, global.defaultSortingMethod)
-    }, { immediate: true })
     // User-facing: the select writes here; the choice is saved for the current folder.
     const userSortMethod = computed({
       get: () => sortMethod.value,

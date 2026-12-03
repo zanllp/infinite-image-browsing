@@ -38,6 +38,12 @@ test('index.tsx: currLocation watcher is not sync', () => {
   assert.match(text, /immediate:\s*true/)
 })
 
+test('index.tsx: currLocation watcher is declared before the walker watcher', () => {
+  const walkerWatch = indexSource.indexOf('watch([() => props.value.mode')
+  assert.notEqual(walkerWatch, -1, 'walker watcher not found in index.tsx')
+  assert.ok(watchBlock().start < walkerWatch)
+})
+
 test('pop() in a loop (back()) does not throw through the currLocation watcher', async () => {
   const flush = /flush:\s*['"]sync['"]/.test(watchBlock().text) ? 'sync' : 'pre'
   const stack = vue.ref([{ curr: '/' }, { curr: '/a' }, { curr: '/b' }, { curr: '/c' }])
