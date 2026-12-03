@@ -105,7 +105,8 @@ export function applyFolderSortChoice (map: Record<string, SortMethod>, folder: 
 
 /**
  * The toolbar hint for a folder: null when the pane's method equals the fallback (or is not what the
- * map gives this folder, e.g. after "Apply to all folders" or a change in another pane), else the method with its source.
+ * map gives this folder: only briefly after a change in the map, e.g. "Apply to all folders" or another pane,
+ * until the pane's watcher has followed it), else the method with its source.
  */
 export function resolveFolderSortHint (map: Record<string, SortMethod>, folder: string, current: SortMethod, fallback: SortMethod): FolderSortHint | null {
   if (current === fallback) {

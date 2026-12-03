@@ -245,7 +245,7 @@ https://user-images.githubusercontent.com/25872019/230768207-daab786b-d4ab-489f-
 
 ## Sorting per folder
 
-The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again.
+The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again. Panes that show the same folder share its sorting, so a change in one applies to the others at once.
 
 A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
 
@@ -266,7 +266,7 @@ Choosing a sorting method in the top-level overview of all folders makes it appl
 
 In the global settings, under *Other*:
 
-- **Apply to all folders** (below *Default Sorting Method*) forgets all remembered choices, so every folder uses the default sorting method again. Open panes switch on their next change of folder. The button is disabled while nothing is remembered.
+- **Apply to all folders** (below *Default Sorting Method*) forgets all remembered choices, so every folder uses the default sorting method again. Open panes switch at once. The button is disabled while nothing is remembered.
 - **Remember sorting per folder** turns the feature off and on. While it is off, IIB behaves as before: a new pane starts with the default sorting method and keeps the one you pick while you move between folders, and nothing is remembered. The choices made so far are kept and apply again once it is turned back on.
 
 The choices are saved with the other settings, on the server where IIB runs, so they are the same in every browser.

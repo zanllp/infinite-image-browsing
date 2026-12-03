@@ -15,6 +15,7 @@ import { useTagStore } from '@/store/useTagStore'
 import { useBatchDownloadStore } from '@/store/useBatchDownloadStore'
 import { Walker } from '../walker'
 import { applyFolderSortChoice, normalizeFolderKey, resolveFolderSort, resolveFolderSortHint, type FolderSortHint } from '../folderSort'
+import type { SortMethod } from '../fileSort'
 import { getVisibleRange } from '@/util/scroller'
 
 export const stackCache = new Map<string, Page[]>()
@@ -68,14 +69,19 @@ export const { useHookShareState } = createTypedShareStateHook(
     })
     const sortMethod = ref(global.defaultSortingMethod)
     const walker = ref(props.value.mode == 'walk' ? new Walker(props.value.path!, sortMethod.value) : undefined)
-    // Automatic: a folder shows its remembered sorting. Assigns the ref directly, so it is never saved as a user choice.
+    // Automatic: while remembered sorting is on and the pane shows a folder (not search results), the pane follows the
+    // map for its folder: on a change of folder, of the map (another pane, "Apply to all folders") or of the setting.
+    // Assigns the ref directly, so it is never saved as a user choice.
     // Declared before the walker watch below, so in walk mode it runs first and the walker is built once, with the
     // resolved method, instead of twice (default sorting, then the remembered one). Not sync: Vue 3.3 triggers in the
-    // middle of stack.value.pop() (after deleting the last page, before setting the length), and currLocation would
-    // throw on that stack out of back().
-    watch(currLocation, (loc) => {
-      if (images.value || !loc || !global.rememberSortPerFolder) return
-      sortMethod.value = resolveFolderSort(global.folderSortMethods, loc, global.defaultSortingMethod)
+    // middle of stack.value.pop() (after deleting the last page, before setting the length), and the computed reads
+    // currLocation, which reads that stack, so it would throw out of back().
+    const folderSortResolved = computed<SortMethod | undefined>(() => {
+      if (images.value || !currLocation.value || !global.rememberSortPerFolder) return undefined
+      return resolveFolderSort(global.folderSortMethods, currLocation.value, global.defaultSortingMethod)
+    })
+    watch(folderSortResolved, (method) => {
+      if (method !== undefined) sortMethod.value = method
     }, { immediate: true })
     watch([() => props.value.mode, () => props.value.path, sortMethod], async ([mode, path, method]) => {
       if (mode === 'walk') {
