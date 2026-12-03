@@ -1670,32 +1670,46 @@ class DirCoverCache:
                 CREATE TABLE IF NOT EXISTS dir_cover_cache (
                     folder_path TEXT PRIMARY KEY,
                     modified_time TEXT,
-                    media_files TEXT
+                    media_files TEXT,
+                    dep_dirs TEXT
                 )
             """)
+            try:
+                cur.execute("ALTER TABLE dir_cover_cache ADD COLUMN dep_dirs TEXT")
+            except sqlite3.OperationalError:
+                pass
 
     @classmethod
     def is_cache_expired(cls, conn, folder_path):
+        """
+        Expired unless the folder and every subfolder its cover was built from still have the mtime they had
+        before the build (dep_dirs, the folder itself included). A change below a subfolder does not touch the
+        parent's mtime, which is why the subfolders are listed. The map is bounded
+        (dir_cover_cache.MAX_DEP_DIRS), so this costs at most that many stat calls, whatever the size of the
+        tree. Rows of earlier formats (NULL, a list, a map without the folder itself) are rebuilt once.
+        """
         with closing(conn.cursor()) as cur:
-            cur.execute("SELECT modified_time FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
-            result = cur.fetchone()
-
-        if not result:
+            cur.execute("SELECT dep_dirs FROM dir_cover_cache WHERE folder_path = ?", (folder_path,))
+            row = cur.fetchone()
+        deps = json.loads(row[0]) if row and row[0] else None
+        if not isinstance(deps, dict) or folder_path not in deps:
+            return True
+        try:
+            return any(os.stat(p).st_mtime_ns != m for p, m in deps.items())
+        except OSError:
             return True
 
-        cached_time = datetime.fromisoformat(result[0])
-        folder_modified_time = os.path.getmtime(folder_path)
-        return datetime.fromtimestamp(folder_modified_time) > cached_time
-
     @classmethod
-    def cache_media_files(cls, conn, folder_path, media_files):
+    def cache_media_files(cls, conn, folder_path, media_files, dep_dirs=None):
         media_files_json = json.dumps(media_files)
+        dep_dirs_json = json.dumps(dep_dirs or {})
         with closing(conn.cursor()) as cur:
             cur.execute("""
-                INSERT INTO dir_cover_cache (folder_path, modified_time, media_files)
-                VALUES (?, ?, ?)
-                ON CONFLICT(folder_path) DO UPDATE SET modified_time = excluded.modified_time, media_files = excluded.media_files
-            """, (folder_path, datetime.now().isoformat(), media_files_json))
+                INSERT INTO dir_cover_cache (folder_path, modified_time, media_files, dep_dirs)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(folder_path) DO UPDATE SET modified_time = excluded.modified_time,
+                    media_files = excluded.media_files, dep_dirs = excluded.dep_dirs
+            """, (folder_path, datetime.now().isoformat(), media_files_json, dep_dirs_json))
             conn.commit()
 
     @classmethod

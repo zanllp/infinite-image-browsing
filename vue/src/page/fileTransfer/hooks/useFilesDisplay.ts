@@ -17,7 +17,6 @@ export function useFilesDisplay ({ fetchNext }: {fetchNext?: () => Promise<any>}
     sortedFiles,
     sortMethod,
     folderSortHint,
-    currLocation,
     currPage,
     stackViewEl,
     canLoadNext,
@@ -78,6 +77,13 @@ export function useFilesDisplay ({ fetchNext }: {fetchNext?: () => Promise<any>}
   /** 实际格宽：由窗口宽度算出来，不再由用户直接给值 */
   const cellWidth = computed(() => gridSize.value - CELL_GAP)
   const dirCoverCache = reactive(new Map<string, Top4MediaInfo[]>())
+  /** 已在缓存里、但可能过期的封面（换目录、刷新）：保留旧值直到新结果回来，避免闪成文件夹图标 */
+  const staleDirCovers = new Set<string>()
+  const markDirCoversStale = () => {
+    for (const key of dirCoverCache.keys()) {
+      staleDirCovers.add(key)
+    }
+  }
 
   /**
    * 只补拉当前可视区的图片标签。
@@ -152,9 +158,11 @@ export function useFilesDisplay ({ fetchNext }: {fetchNext?: () => Promise<any>}
     fetchViewableAreaTags()
     const files = getViewableAreaFiles.value()
     const fetchDirTop4MediaPaths = files
-      .filter(v => v.is_under_scanned_path && v.type === 'dir' && !dirCoverCache.has(v.fullpath))
+      .filter(v => v.is_under_scanned_path && v.type === 'dir' && (!dirCoverCache.has(v.fullpath) || staleDirCovers.has(v.fullpath)))
       .map(v => v.fullpath)
     if (fetchDirTop4MediaPaths.length) {
+      // 发出请求时清除标记；请求期间又来的刷新会重新标记，下一轮再补拉
+      fetchDirTop4MediaPaths.forEach(p => staleDirCovers.delete(p))
       batchGetDirTop4MediaInfo(fetchDirTop4MediaPaths).then(v => {
         for (const key in v) {
           if (Object.prototype.hasOwnProperty.call(v, key)) {
@@ -176,9 +184,13 @@ export function useFilesDisplay ({ fetchNext }: {fetchNext?: () => Promise<any>}
   })
 
   const onViewableAreaChangeDebounced = debounce(() => state.eventEmitter.emit('viewableAreaFilesChange'), 300)
-  watch(currLocation, onViewableAreaChangeDebounced)
-  // a changed list (refresh, auto refresh, polling, removed files, sorting, filter) may show files whose tags are not cached
-  watch(sortedFiles, onViewableAreaChangeDebounced)
+  // a changed list (location, refresh, auto refresh, polling, removed files, sorting, filter) may show files whose
+  // tags are not cached, and its folders may show covers that are out of date. The covers are not part of
+  // sortedFiles, so refetching them cannot trigger this watch again.
+  watch(sortedFiles, () => {
+    markDirCoversStale()
+    onViewableAreaChangeDebounced()
+  })
 
   const onScroll = debounce(async () => {
     const s = scroller.value
