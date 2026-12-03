@@ -6,15 +6,73 @@ image and falling back to the older parsing code is up to ``ComfyUIParser``.
 
 - the prompt tags come from IIB's ``parse_prompt``; meta and the LoRA list are built
   from the extracted fields directly
+- ``IIB_COMFYUI_PARSER_RULES`` names a JSON file with node classes of your own
 """
 
+import os
 import re
+import threading
 
+from scripts.iib.logger import logger
 from scripts.iib.parsers import graphwalk
 from scripts.iib.parsers.model import ImageGenerationInfo, ImageGenerationParams
 from scripts.iib.tool import parse_prompt, re_parens, unique_by
 
+RULES_ENV = "IIB_COMFYUI_PARSER_RULES"
+
 _RE_IMAGESIZE = re.compile(r"^(\d+)x(\d+)$")
+
+_rules = None
+_rules_lock = threading.Lock()
+
+
+def get_rules() -> graphwalk.Rules:
+    """
+    The rules the walk uses: ``DEFAULT_RULES``, extended by the JSON file named in
+    ``IIB_COMFYUI_PARSER_RULES``. The file is read once, at the first image, also when
+    several images are parsed at the same time (the others wait for the first read).
+    A missing or empty variable means the defaults, silently. A file that cannot be
+    read or is not valid (all of it is checked; nothing of a broken file applies) is a
+    warning with the reason, and the defaults apply: loading the rules must never keep
+    an image from being parsed.
+    """
+    global _rules
+    if _rules is None:
+        with _rules_lock:
+            if _rules is None:
+                _rules = _load_rules()
+    return _rules
+
+
+def reset_rules() -> None:
+    """Forget the rules, so that the next image reads them again (for tests)."""
+    global _rules
+    with _rules_lock:
+        _rules = None
+
+
+def _load_rules() -> graphwalk.Rules:
+    path = os.environ.get(RULES_ENV, "").strip()
+    if not path:
+        return graphwalk.DEFAULT_RULES
+    try:
+        rules = graphwalk.load_rules(path)
+    except (graphwalk.RulesError, OSError) as e:
+        # the log gets the first errors, each cut short: a file with thousands of them must not flood it
+        reason = e.summary() if isinstance(e, graphwalk.RulesError) else str(e)[:300]
+        logger.warning("ComfyUI Graph-Walk: rules file ignored, using the default rules (%s): %s", RULES_ENV, reason)
+        return graphwalk.DEFAULT_RULES
+    except Exception as e:  # noqa: BLE001 - whatever else: never keep an image from being parsed
+        logger.warning(
+            "ComfyUI Graph-Walk: rules file %s ignored, using the default rules (%s: %.200s)",
+            path, type(e).__name__, e,
+        )
+        return graphwalk.DEFAULT_RULES
+    logger.info(
+        "ComfyUI Graph-Walk: rules from %s (%d entries added to the defaults)",
+        path, rules.entry_count() - graphwalk.DEFAULT_RULES.entry_count(),
+    )
+    return rules
 
 
 def read_resources(img) -> dict:
@@ -94,7 +152,7 @@ def parse(prompt: dict, resources: dict, width: int, height: int) -> ImageGenera
     The result for a ComfyUI ``prompt`` graph, or None when it has no sampler graphwalk
     knows (the caller then parses the image the older way).
     """
-    info = graphwalk.extract_from_prompt(prompt)
+    info = graphwalk.extract_from_prompt(prompt, get_rules())
     if not info:
         return None
     a1111 = graphwalk.format_a1111(info, resources)

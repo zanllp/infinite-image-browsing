@@ -1,11 +1,13 @@
 """
 Tests for the graph-walk path of ``ComfyUIParser`` (``comfyui.py`` and ``comfyui_graphwalk.py``):
-what IIB gets for synthetic ComfyUI graphs, and the fallback to the older code.
+what IIB gets for synthetic ComfyUI graphs, the rules file, and the fallback to the older code.
 """
 
 import json
 import os
 import tempfile
+import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -34,8 +36,8 @@ def lora_graph(name="styles/pastel_v1.5.safetensors", weight=0.8):
 
 class CleanEnvironment(unittest.TestCase):
     """
-    No test depends on the environment it runs in: the variable the parser reads is removed for
-    the test (and put back after it).
+    No test depends on the environment it runs in: the variables the parser reads are removed for
+    the test (and put back after it), and the rules, which are read once, are read afresh.
     """
 
     def setUp(self):
@@ -43,7 +45,10 @@ class CleanEnvironment(unittest.TestCase):
         patcher = mock.patch.dict(os.environ)
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop("IIB_COMFYUI_EXTRACT_ALL_PROMPTS", None)
+        for name in (comfyui_graphwalk.RULES_ENV, "IIB_COMFYUI_EXTRACT_ALL_PROMPTS"):
+            os.environ.pop(name, None)
+        comfyui_graphwalk.reset_rules()
+        self.addCleanup(comfyui_graphwalk.reset_rules)
 
 
 class AdapterCase(CleanEnvironment):
@@ -517,6 +522,174 @@ class Fallback(AdapterCase):
         self.assertEqual(result.params.pos_prompt, ["a red apple on a wooden table", "break", "blurry"])  # every CLIPTextEncode
         os.environ["IIB_COMFYUI_EXTRACT_ALL_PROMPTS"] = "false"
         self.assertEqual(self.parse(path).params.pos_prompt, [POSITIVE])
+
+
+class RulesFile(AdapterCase):
+    """``IIB_COMFYUI_PARSER_RULES``: read once, at the first image; whatever it holds, parsing goes on."""
+
+    ENV = comfyui_graphwalk.RULES_ENV
+
+    def prompter_graph(self):
+        # The positive text comes through a node of our own: known only with a rule for it.
+        g = basic_graph()
+        g["5"] = node("MyPrompter", prompt=POSITIVE)
+        g["2"]["inputs"]["text"] = ref(5)
+        return g
+
+    def load(self, **env):
+        """The rules under this environment, as the first image reads them; returns them and the log calls."""
+        comfyui_graphwalk.reset_rules()
+        with mock.patch.dict("os.environ", env), \
+                mock.patch.object(comfyui_graphwalk.logger, "info") as info, \
+                mock.patch.object(comfyui_graphwalk.logger, "warning") as warn:
+            rules = comfyui_graphwalk.get_rules()
+        return rules, info, warn
+
+    def rules_file(self, text, name="rules.json"):
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def parse_graph(self, graph):
+        path = self.png(graph)
+        with Image.open(path) as img:
+            return ComfyUIParser.parse(img, str(path))
+
+    def test_without_the_variable_the_defaults_apply_silently(self):
+        rules, info, warn = self.load()
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+        info.assert_not_called()
+        warn.assert_not_called()
+        self.assertEqual(self.parse_graph(self.prompter_graph()).params.pos_prompt, [])
+
+    def test_empty_variable_is_the_same_as_missing(self):
+        rules, info, warn = self.load(**{self.ENV: "  "})
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+        info.assert_not_called()
+        warn.assert_not_called()
+
+    def test_valid_file_adds_its_classes_and_says_so(self):
+        path = self.rules_file(json.dumps({"text_passthrough": {"MyPrompter": "prompt"},
+                                           "save_classes": {"MySaver": "images"}}))
+        rules, info, warn = self.load(**{self.ENV: str(path)})
+        warn.assert_not_called()
+        info.assert_called_once()
+        line = info.call_args.args[0] % info.call_args.args[1:]
+        self.assertEqual(line, f"ComfyUI Graph-Walk: rules from {path} (2 entries added to the defaults)")
+        os.environ[self.ENV] = str(path)
+        result = self.parse_graph(self.prompter_graph())
+        self.assertEqual(result.params.pos_prompt, [POSITIVE])
+        self.assertIn(POSITIVE, result.raw_info)
+
+    def test_the_file_is_read_once(self):
+        path = self.rules_file(json.dumps({"text_passthrough": {"MyPrompter": "prompt"}}))
+        os.environ[self.ENV] = str(path)
+        with mock.patch.object(graphwalk, "load_rules", wraps=graphwalk.load_rules) as load:
+            for _ in range(3):
+                self.parse_graph(self.prompter_graph())
+        load.assert_called_once()
+
+    def test_broken_file_warns_with_every_error_and_the_defaults_apply(self):
+        path = self.rules_file(json.dumps({"text_passtrough": {"MyPrompter": "prompt"},
+                                           "save_classes": {"MySaver": 3}}))
+        rules, info, warn = self.load(**{self.ENV: str(path)})
+        info.assert_not_called()
+        warn.assert_called_once()
+        message = warn.call_args.args[0] % warn.call_args.args[1:]
+        self.assertIn(self.ENV, message)
+        self.assertIn(str(path), message)
+        self.assertIn("2 errors", message)
+        self.assertIn("text_passtrough", message)
+        self.assertIn("save_classes", message)
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+        os.environ[self.ENV] = str(path)
+        self.assertEqual(self.parse_graph(basic_graph()).params.pos_prompt, [POSITIVE])
+        self.assertEqual(self.parse_graph(self.prompter_graph()).params.pos_prompt, [])
+
+    def test_a_file_with_many_errors_is_logged_in_part(self):
+        path = self.rules_file(json.dumps({"cond_blank": [f"Bad{n}" for n in range(3)] + list(range(40)),
+                                           "text_passthrough": {"X" * 3000: 1}}))
+        rules, info, warn = self.load(**{self.ENV: str(path)})
+        warn.assert_called_once()
+        message = warn.call_args.args[0] % warn.call_args.args[1:]
+        self.assertIn("(41 errors)", message)
+        self.assertIn("… and 31 more", message)
+        self.assertLess(len(message), 3000)
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+
+    def test_file_that_is_not_json_warns_and_the_defaults_apply(self):
+        path = self.rules_file("{not json")
+        rules, info, warn = self.load(**{self.ENV: str(path)})
+        info.assert_not_called()
+        warn.assert_called_once()
+        self.assertIn("not valid JSON", warn.call_args.args[0] % warn.call_args.args[1:])
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+
+    def test_missing_file_warns_and_the_defaults_apply(self):
+        path = self.dir / "nowhere.json"
+        rules, info, warn = self.load(**{self.ENV: str(path)})
+        info.assert_not_called()
+        warn.assert_called_once()
+        message = warn.call_args.args[0] % warn.call_args.args[1:]
+        self.assertIn(self.ENV, message)
+        self.assertIn(str(path), message)
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+
+    def test_an_unexpected_error_while_loading_warns_and_the_defaults_apply(self):
+        path = self.rules_file("{}")
+        with mock.patch.object(graphwalk, "load_rules", side_effect=RuntimeError("boom")):
+            rules, info, warn = self.load(**{self.ENV: str(path)})
+        info.assert_not_called()
+        warn.assert_called_once()
+        message = warn.call_args.args[0] % warn.call_args.args[1:]
+        self.assertIn(str(path), message)
+        self.assertIn("RuntimeError", message)
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+
+    def test_threads_that_meet_at_the_first_image_load_the_file_once(self):
+        path = self.rules_file(json.dumps({"text_passthrough": {"MyPrompter": "prompt"}}))
+        os.environ[self.ENV] = str(path)
+        real, calls, seen = graphwalk.load_rules, [], []
+
+        def slow(file):
+            calls.append(file)
+            time.sleep(0.05)
+            return real(file)
+
+        start = threading.Barrier(8)
+
+        def work():
+            start.wait()
+            seen.append(comfyui_graphwalk.get_rules())
+
+        with mock.patch.object(graphwalk, "load_rules", side_effect=slow):
+            threads = [threading.Thread(target=work) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(seen), 8)
+        self.assertTrue(all(r is seen[0] for r in seen))
+        self.assertIn("MyPrompter", seen[0].text_passthrough)
+
+    def test_a_directory_instead_of_a_file_is_a_warning_too(self):
+        rules, info, warn = self.load(**{self.ENV: str(self.dir)})
+        warn.assert_called_once()
+        self.assertIs(rules, graphwalk.DEFAULT_RULES)
+
+    def test_the_log_never_carries_prompt_text(self):
+        path = self.rules_file(json.dumps({"text_passthrough": {"MyPrompter": "prompt"}}))
+        os.environ[self.ENV] = str(path)
+        levels = ("debug", "info", "warning", "error", "exception", "critical")
+        with mock.patch.multiple(comfyui_graphwalk.logger, **{level: mock.DEFAULT for level in levels}) as walk_log, \
+                mock.patch.multiple(comfyui.logger, **{level: mock.DEFAULT for level in levels}) as parser_log:
+            for graph in (self.prompter_graph(), basic_graph()):
+                self.parse_graph(graph)
+        calls = []
+        for mocked in list(walk_log.values()) + list(parser_log.values()):
+            calls += mocked.call_args_list
+        self.assertNotIn(POSITIVE, json.dumps([str(c) for c in calls]))
 
 
 class ExifImages(AdapterCase):
