@@ -245,13 +245,9 @@ https://user-images.githubusercontent.com/25872019/230768207-daab786b-d4ab-489f-
 
 ## Sorting per folder
 
-The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again. Open panes follow at once: panes that show the same folder (or a folder below it that inherits) share its sorting, and a change of the *Default Sorting Method* reaches the folders that have no choice.
+The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again.
 
 A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
-
-Picking the method a folder would inherit anyway removes its own choice instead, so the folder inherits again, including later changes above it.
-
-When a folder's sorting differs from the *Default Sorting Method*, a small icon in the toolbar shows it; its tooltip says whether the choice is set on this folder or inherited, and from which folder.
 
 Example: your output folder holds one folder per day, and a few of them hold numbered series.
 
@@ -263,6 +259,12 @@ outputs/                  name descending   (chosen once: newest day first)
 ```
 
 Choosing a sorting method in the top-level overview of all folders makes it apply to every folder that has no choice of its own. On Windows the overview is not above the drives: choose per drive, in the top folder of each drive (e.g. `C:\`).
+
+Open panes follow at once: panes that show the same folder (or a folder below it that inherits) share its sorting, and a change of the *Default Sorting Method* reaches the folders that have no choice.
+
+To take back a choice, pick the method the folder would inherit anyway. That removes the folder's own choice instead of saving it, so the folder inherits again, including later changes above it. For the same reason, picking the *Default Sorting Method* in a folder with no choice above it saves nothing.
+
+When a folder's sorting differs from the *Default Sorting Method*, a small icon behind *More* in the toolbar shows it. Its tooltip says whether the choice is set on this folder or inherited, and from which folder.
 
 In the global settings, under *Other*:
 
