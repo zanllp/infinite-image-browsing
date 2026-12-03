@@ -1,5 +1,18 @@
 <script setup lang="ts">
-import { DownOutlined, LeftCircleOutlined, RightCircleOutlined, ArrowLeftOutlined, SortAscendingOutlined } from '@/icon'
+import {
+  DownOutlined,
+  LeftCircleOutlined,
+  RightCircleOutlined,
+  ArrowLeftOutlined,
+  ArrowUpOutlined,
+  ArrowDownOutlined,
+  SortAscendingOutlined,
+  SortDescendingOutlined,
+  ClockCircleOutlined,
+  CalendarOutlined,
+  DatabaseOutlined,
+  SwapOutlined
+} from '@/icon'
 import { useGlobalStore } from '@/store/useGlobalStore'
 import { useTiktokStore } from '@/store/useTiktokStore'
 import {
@@ -26,7 +39,7 @@ import fullScreenContextMenu from './fullScreenContextMenu.vue'
 import BaseFileListInfo from '@/components/BaseFileListInfo.vue'
 import { copy2clipboardI18n, globalEvents } from '@/util'
 import { openFolder, flattenFolder } from '@/api'
-import { sortMethods, sortMethodMap } from './fileSort'
+import { SortMethod, sortMethods, sortMethodMap } from './fileSort'
 import { isTauri } from '@/util/env'
 import MultiSelectKeep from '@/components/MultiSelectKeep.vue'
 import { openSmartOrganizeConfig } from '@/util/smartOrganize'
@@ -94,6 +107,30 @@ const folderSortTip = computed(() => {
   const method = sortMethodMap()[hint.method]
   if (hint.own) return t('folderSortOwnTip', { method })
   return t('folderSortInheritedTip', { method, folder: hint.from === '/' ? t('root') : hint.from })
+})
+const folderSortIcon = computed(() => {
+  const method = folderSortHint.value?.method
+  if (!method) return null
+  switch (method) {
+    case SortMethod.NAME_ASC:
+      return { icon: SortAscendingOutlined, dir: null }
+    case SortMethod.NAME_DESC:
+      return { icon: SortDescendingOutlined, dir: null }
+    case SortMethod.DATE_ASC:
+      return { icon: ClockCircleOutlined, dir: ArrowUpOutlined }
+    case SortMethod.DATE_DESC:
+      return { icon: ClockCircleOutlined, dir: ArrowDownOutlined }
+    case SortMethod.CREATED_TIME_ASC:
+      return { icon: CalendarOutlined, dir: ArrowUpOutlined }
+    case SortMethod.CREATED_TIME_DESC:
+      return { icon: CalendarOutlined, dir: ArrowDownOutlined }
+    case SortMethod.SIZE_ASC:
+      return { icon: DatabaseOutlined, dir: ArrowUpOutlined }
+    case SortMethod.SIZE_DESC:
+      return { icon: DatabaseOutlined, dir: ArrowDownOutlined }
+    case SortMethod.SHUFFLE:
+      return { icon: SwapOutlined, dir: null }
+  }
 })
 const { getGenDiff, changeIndchecked, seedChangeChecked, getRawGenParams, getGenDiffWatchDep } = useGenInfoDiff()
 
@@ -341,8 +378,11 @@ onMounted(() => {
             :getPopupContainer="(trigger: any) => trigger.parentNode as HTMLDivElement">
             <a class="opt" @click.prevent>
               {{ $t('more') }}
-              <a-tooltip v-if="folderSortHint" :title="folderSortTip">
-                <SortAscendingOutlined class="folder-sort-hint" />
+              <a-tooltip v-if="folderSortHint && folderSortIcon" :title="folderSortTip">
+                <span class="folder-sort-hint">
+                  <component :is="folderSortIcon.icon" />
+                  <component :is="folderSortIcon.dir" v-if="folderSortIcon.dir" class="folder-sort-dir" />
+                </span>
               </a-tooltip>
             </a>
             <template #overlay>
@@ -520,8 +560,17 @@ onMounted(() => {
   }
 
   .folder-sort-hint {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 3px;
     font-size: 12px;
-    opacity: 0.6;
+    opacity: 0.7;
+    vertical-align: -1px;
+
+    .folder-sort-dir {
+      font-size: 10px;
+      margin-left: 1px;
+    }
   }
 }
 
