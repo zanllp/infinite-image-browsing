@@ -337,13 +337,13 @@ onMounted(() => {
               </a-menu>
             </template>
           </a-dropdown>
-          <a-tooltip v-if="folderSortHint" :title="folderSortTip">
-            <SortAscendingOutlined class="folder-sort-hint" />
-          </a-tooltip>
           <a-dropdown :trigger="['click']" v-model:visible="moreActionsDropdownShow" placement="bottomLeft"
             :getPopupContainer="(trigger: any) => trigger.parentNode as HTMLDivElement">
             <a class="opt" @click.prevent>
               {{ $t('more') }}
+              <a-tooltip v-if="folderSortHint" :title="folderSortTip">
+                <SortAscendingOutlined class="folder-sort-hint" />
+              </a-tooltip>
             </a>
             <template #overlay>
               <div style="
@@ -520,10 +520,8 @@ onMounted(() => {
   }
 
   .folder-sort-hint {
-    margin-left: 8px;
     font-size: 12px;
-    opacity: 0.5;
-    cursor: default;
+    opacity: 0.6;
   }
 }
 
