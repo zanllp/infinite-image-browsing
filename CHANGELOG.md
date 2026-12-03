@@ -2,6 +2,16 @@
 # English
 
 ## Next
+### ✨ ComfyUI: parameters read from the workflow graph
+ComfyUI images are now parsed by walking the workflow graph stored in the image: from the node that saved the picture back to the sampler that made it, and from there to the nodes that supplied each value. The parser used to read steps and sampler name from the sampler node and the model from the node wired to its model input, and to guess prompts from the text widgets it found along the way. Seed, CFG scale, scheduler, clip skip and image size were not read from the graph, and a value that came through another node was wrong or missing (a LoRA loader between checkpoint and sampler, for example, hid the model).
+- Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are resolved through Reroute, LoRA loader, conditioning, switch and text nodes. With several samplers in a graph (hires fix, refiner, detailer), the one that made the saved picture is read. A value that cannot be resolved stays empty instead of being guessed.
+- Images without a sampler the walker knows, images it fails on, and all ComfyUI images when `IIB_COMFYUI_EXTRACT_ALL_PROMPTS=true` are parsed by the previous code.
+- **Prompts of unknown text nodes are empty, not guessed.** The walker reads the text of a node it has no rule for only from its `value`, `text`, `string`, `populated_text` or `trigger_words` widget. If the prompt comes through a node that keeps its text elsewhere, for example a node `MyPrompter` with a `prompt` input, the prompt of those images is now empty where the previous code guessed it from any text-like widget. This is intended: no prompt is better than a wrong one. Adding the node to the rules file (`{"text_passthrough": {"MyPrompter": "prompt"}}`) reads it again.
+- PNGs that carry an A1111 `parameters` text next to the graph (Image Saver and similar) are read from the graph; only model hash, hashes, LoRA hashes and Civitai resources are taken from the text, as `Model hash`, `Hashes`, `Lora hashes` and `Civitai resources`. Sampler and scheduler are the ComfyUI names, not the spelling in the text (`euler`, not `Euler`), and fields that only the text has (`Version`, `Denoising strength`) are no longer taken. Resources are read from PNG only: a WEBP or JPEG that carries an A1111 text in the EXIF UserComment next to the graph no longer gets `Model hash`, `Hashes`, `Lora hashes` and `Civitai resources`.
+- The `Model` tag of a graph without such a text is the file name without folder and extension (`sd_xl_base_1.0`, not `SDXL/sd_xl_base_1.0.safetensors`).
+- Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`, read once at the first ComfyUI image. A file that cannot be read or has any wrong entry is ignored as a whole, with a warning in the log. See the README and `.env.example`.
+- Images that are already indexed keep their stored metadata until they are indexed again. Tags and the metadata that image variants read are made when an image is indexed, so in a library that is only partly re-indexed the `Model` and `Sampler` tags and the parameter variants mix the old and the new values. Rebuilding the index parses every image again and makes them uniform.
+
 ### ✨ Image variants: seed and parameter variants from the metadata
 A second view next to Duplicate Images groups images generated from the same prompt: seed variants (same prompt, different seeds) and parameter variants (same prompt and seed, different model, sampler, steps, CFG or other settings).
 - The groups come from the metadata in the index; no background job is needed. They are computed once per data state and cached.
@@ -966,6 +976,16 @@ Triggered under the same circumstances as above, there will be a button to updat
 # 中文
 
 ## Next
+### ✨ ComfyUI：从工作流图读取参数
+ComfyUI 图片现在通过遍历图片中保存的工作流图来解析：从保存图片的节点反向追溯到生成它的采样器，再追溯到为每个值提供数据的节点。此前的解析器从采样器节点读取步数和采样器名称，从接在其 model 输入上的节点读取模型，并从沿途找到的文本控件中猜测提示词。种子、CFG、调度器、Clip skip 和图片尺寸不会从工作流图读取，而经过其他节点得到的值会出错或缺失（例如检查点与采样器之间的 LoRA 加载器会使模型丢失）。
+- 提示词、模型、LoRA、种子、步数、CFG、采样器、调度器、Clip skip 和图片尺寸会穿过 Reroute、LoRA 加载器、条件、开关和文本节点解析。工作流中有多个采样器（高清修复、精修、细节修复）时，读取生成最终保存图片的那个。无法确定的值保持为空，不做猜测。
+- 没有已知采样器的图片、解析出错的图片，以及设置 `IIB_COMFYUI_EXTRACT_ALL_PROMPTS=true` 时的所有 ComfyUI 图片，使用此前的代码解析。
+- **未知文本节点的提示词为空，而不是猜测。**对于没有规则的节点，遍历器只从其 `value`、`text`、`string`、`populated_text` 或 `trigger_words` 控件读取文本。如果提示词经过把文本放在别处的节点（例如带有 `prompt` 输入的节点 `MyPrompter`），这些图片的提示词现在为空，而此前的代码会从任意类似文本的控件中猜测。这是有意为之：没有提示词好过错误的提示词。把该节点加入规则文件（`{"text_passthrough": {"MyPrompter": "prompt"}}`）即可重新读取。
+- 在工作流图之外还带有 A1111 `parameters` 文本的 PNG（Image Saver 等）从工作流图读取；只有模型哈希、哈希、LoRA 哈希和 Civitai 资源取自该文本，对应 `Model hash`、`Hashes`、`Lora hashes` 和 `Civitai resources`。采样器和调度器使用 ComfyUI 中的名称，而不是文本中的写法（`euler`，而不是 `Euler`），只存在于文本中的字段（`Version`、`Denoising strength`）不再读取。资源信息只从 PNG 读取：在工作流图之外还在 EXIF UserComment 中带有 A1111 文本的 WEBP 或 JPEG 不再得到 `Model hash`、`Hashes`、`Lora hashes` 和 `Civitai resources`。
+- 没有此类文本的工作流图，其 `Model` 标签是不含文件夹和扩展名的文件名（`sd_xl_base_1.0`，而不是 `SDXL/sd_xl_base_1.0.safetensors`）。
+- 自定义节点可通过 `IIB_COMFYUI_PARSER_RULES` 指定的 JSON 规则文件添加，文件在解析第一张 ComfyUI 图片时读取一次。无法读取或含有错误条目的文件整体被忽略，并在日志中给出警告。详见 README 和 `.env.example`。
+- 已索引的图片在重新索引之前保留原有的元数据。标签以及图像变体读取的元数据都是在索引图片时生成的，因此在只重新索引了一部分的图库中，`Model` 和 `Sampler` 标签以及参数变体会混杂新旧值。重建索引会重新解析所有图片，使其统一。
+
 ### ✨ 图像变体：从元数据中查找种子变体与参数变体
 在重复图像旁新增视图，把同一提示词生成的图片归为一组：种子变体（提示词相同，种子不同）和参数变体（提示词和种子相同，模型、采样器、步数、CFG 或其他设置不同）。
 - 分组来自索引中的元数据，无需后台任务；每个数据状态只计算一次并缓存。
