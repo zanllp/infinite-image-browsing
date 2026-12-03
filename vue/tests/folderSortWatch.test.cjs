@@ -45,13 +45,26 @@ test('index.tsx: folderSortResolved watcher is not sync', () => {
   assert.match(text, /immediate:\s*true/)
 })
 
-test('index.tsx: folderSortResolved watcher is declared before the walker watcher', () => {
+test('index.tsx: the walker watcher runs after the sorting is resolved (post flush)', () => {
+  // With pre flush the order of the two watchers depends on how the pane is mounted (inside a flush, the walker
+  // watcher runs first) and the walker is built twice. Post flush makes the order irrelevant.
   const walkerWatch = indexSource.indexOf('watch([() => props.value.mode')
   assert.notEqual(walkerWatch, -1, 'walker watcher not found in index.tsx')
-  assert.ok(watchBlock().start < walkerWatch)
+  const rest = indexSource.slice(walkerWatch)
+  assert.match(rest.slice(0, rest.indexOf('\n    })') + 20), /\}\s*,\s*\{\s*flush:\s*['"]post['"]\s*\}\)/)
 })
 
-test('pop() in a loop (back()) does not throw through the currLocation watcher', async () => {
+test('index.tsx: the sorting watcher guards search results, the setting and undefined', () => {
+  const computedStart = indexSource.indexOf('const folderSortResolved = computed')
+  assert.notEqual(computedStart, -1, 'folderSortResolved not found in index.tsx')
+  const computedText = indexSource.slice(computedStart, indexSource.indexOf('})', computedStart))
+  assert.match(computedText, /images\.value/)
+  assert.match(computedText, /rememberSortPerFolder/)
+  assert.match(computedText, /return undefined/)
+  assert.match(watchBlock().text, /if \(method !== undefined\)/)
+})
+
+test('pop() in a loop (back()) does not throw through a watcher on a computed of the stack', async () => {
   const flush = /flush:\s*['"]sync['"]/.test(watchBlock().text) ? 'sync' : 'pre'
   const stack = vue.ref([{ curr: '/' }, { curr: '/a' }, { curr: '/b' }, { curr: '/c' }])
   // as in index.tsx (scanned mode)
@@ -115,7 +128,7 @@ test('two panes on the same folder: a change in one is followed by the other', a
   assert.equal(b.sortMethod.value, 'date-desc')
 })
 
-test('a pick triggers one sortMethod change per pane (one walker build each in walk mode)', async () => {
+test('a pick triggers one sortMethod change per pane', async () => {
   const global = makeGlobal()
   const a = makePane(global, '/a')
   const b = makePane(global, '/a')
@@ -180,4 +193,33 @@ test('with remembered sorting off, nothing follows; switching it on again applie
   await vue.nextTick()
   assert.equal(a.sortMethod.value, 'date-asc')
   assert.equal(b.sortMethod.value, 'date-asc')
+})
+
+// The walker watcher of index.tsx, mounted inside a flush like the async stack view: with post flush it is built once.
+test('walk mode: a pane mounted inside a flush builds its walker once, with the remembered sorting', async () => {
+  const global = makeGlobal({ '/w': 'name-asc' })
+  const builds = []
+  const nodeOps = { insert () {}, remove () {}, createElement: () => ({}), createText: () => ({}), createComment: () => ({}),
+    setText () {}, setElementText () {}, parentNode: () => null, nextSibling: () => null, patchProp () {} }
+  const { createApp } = vue.createRenderer(nodeOps)
+  const flush = /watch\(\[\(\) => props\.value\.mode[\s\S]*?\}\s*,\s*\{\s*flush:\s*'post'\s*\}\)/.test(indexSource) ? 'post' : 'pre'
+  const Pane = vue.defineComponent({
+    props: ['path'],
+    setup (p) {
+      const pane = makePane(global, '/')
+      vue.watch(() => p.path, (path) => { pane.currLocation.value = path }, { immediate: true })
+      vue.watch([() => p.path, pane.sortMethod], ([path, method]) => { builds.push(`${path}:${method}`) }, { flush })
+      return () => null
+    }
+  })
+  const path = vue.ref('/w/sub')
+  const AsyncPane = vue.defineAsyncComponent(() => new Promise(resolve => setTimeout(() => resolve(Pane), 5)))
+  createApp({ render: () => vue.h(AsyncPane, { path: path.value }) }).mount({})
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.deepEqual(builds, ['/w/sub:name-asc'])
+  builds.length = 0
+  global.folderSortMethods['/v'] = 'size-asc'
+  path.value = '/v'
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(builds, ['/v:size-asc'])
 })

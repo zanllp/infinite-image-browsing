@@ -245,7 +245,7 @@ https://user-images.githubusercontent.com/25872019/230768207-daab786b-d4ab-489f-
 
 ## Sorting per folder
 
-The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again. Panes that show the same folder share its sorting, so a change in one applies to the others at once.
+The sorting method you pick for a folder (pane settings → *Sorting method*) is remembered for that folder. The next time you open the folder, in any tab or pane and after a reload, it is shown in that order again. Open panes follow at once: panes that show the same folder (or a folder below it that inherits) share its sorting, and a change of the *Default Sorting Method* reaches the folders that have no choice.
 
 A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
 

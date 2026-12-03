@@ -15,7 +15,6 @@ import { useTagStore } from '@/store/useTagStore'
 import { useBatchDownloadStore } from '@/store/useBatchDownloadStore'
 import { Walker } from '../walker'
 import { applyFolderSortChoice, normalizeFolderKey, resolveFolderSort, resolveFolderSortHint, type FolderSortHint } from '../folderSort'
-import type { SortMethod } from '../fileSort'
 import { getVisibleRange } from '@/util/scroller'
 
 export const stackCache = new Map<string, Page[]>()
@@ -72,17 +71,18 @@ export const { useHookShareState } = createTypedShareStateHook(
     // Automatic: while remembered sorting is on and the pane shows a folder (not search results), the pane follows the
     // map for its folder: on a change of folder, of the map (another pane, "Apply to all folders") or of the setting.
     // Assigns the ref directly, so it is never saved as a user choice.
-    // Declared before the walker watch below, so in walk mode it runs first and the walker is built once, with the
-    // resolved method, instead of twice (default sorting, then the remembered one). Not sync: Vue 3.3 triggers in the
-    // middle of stack.value.pop() (after deleting the last page, before setting the length), and the computed reads
-    // currLocation, which reads that stack, so it would throw out of back().
-    const folderSortResolved = computed<SortMethod | undefined>(() => {
+    // Not sync: Vue 3.3 triggers in the middle of stack.value.pop() (after deleting the last page, before setting the
+    // length), and the computed reads currLocation, which reads that stack, so it would throw out of back().
+    const folderSortResolved = computed(() => {
       if (images.value || !currLocation.value || !global.rememberSortPerFolder) return undefined
       return resolveFolderSort(global.folderSortMethods, currLocation.value, global.defaultSortingMethod)
     })
     watch(folderSortResolved, (method) => {
       if (method !== undefined) sortMethod.value = method
     }, { immediate: true })
+    // Post flush: the watcher above has set the resolved sorting by then, so the walker is built once with it. With
+    // pre flush the order of the two watchers depends on how the pane is mounted (a pane mounted inside a flush, like
+    // the async stack view, runs this one first) and the walker was built twice, with the old and the resolved sorting.
     watch([() => props.value.mode, () => props.value.path, sortMethod], async ([mode, path, method]) => {
       if (mode === 'walk') {
         walker.value = new Walker(path!, method)
@@ -93,7 +93,7 @@ export const { useHookShareState } = createTypedShareStateHook(
       } else {
         walker.value = undefined
       }
-    })
+    }, { flush: 'post' })
     // User-facing: the select writes here; the choice is saved for the current folder.
     const userSortMethod = computed({
       get: () => sortMethod.value,
