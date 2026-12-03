@@ -14,7 +14,7 @@ import * as Path from '@/util/path'
 import { useTagStore } from '@/store/useTagStore'
 import { useBatchDownloadStore } from '@/store/useBatchDownloadStore'
 import { Walker } from '../walker'
-import { normalizeFolderKey, resolveFolderSort } from '../folderSort'
+import { applyFolderSortChoice, normalizeFolderKey, resolveFolderSort } from '../folderSort'
 import { getVisibleRange } from '@/util/scroller'
 
 export const stackCache = new Map<string, Page[]>()
@@ -95,7 +95,7 @@ export const { useHookShareState } = createTypedShareStateHook(
         sortMethod.value = method
         const key = normalizeFolderKey(currLocation.value)
         if (global.rememberSortPerFolder && !images.value && key) {
-          global.folderSortMethods[key] = method
+          applyFolderSortChoice(global.folderSortMethods, key, method, global.defaultSortingMethod)
         }
       }
     })

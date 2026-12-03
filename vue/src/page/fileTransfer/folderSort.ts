@@ -40,7 +40,42 @@ function parentFolderKey (key: string): string {
  * else the fallback.
  */
 export function resolveFolderSort (map: Record<string, SortMethod>, folder: string, fallback: SortMethod): SortMethod {
-  let key = normalizeFolderKey(folder)
+  return resolveFrom(map, normalizeFolderKey(folder), fallback, true)
+}
+
+/**
+ * Sorting method a folder gets without an entry of its own: the nearest ancestor's entry,
+ * else the fallback. Its own entry is skipped.
+ */
+export function resolveInheritedSort (map: Record<string, SortMethod>, folder: string, fallback: SortMethod): SortMethod {
+  return resolveFrom(map, normalizeFolderKey(folder), fallback, false)
+}
+
+/**
+ * Applies the sorting method picked for a folder. Picking what the folder would inherit anyway
+ * removes its own entry, so it inherits again (also from later changes of its parent); any
+ * other pick is saved. Mutates the map.
+ */
+export function applyFolderSortChoice (map: Record<string, SortMethod>, folder: string, method: SortMethod, fallback: SortMethod): void {
+  const key = normalizeFolderKey(folder)
+  if (!key) {
+    return
+  }
+  if (method === resolveInheritedSort(map, key, fallback)) {
+    delete map[key]
+  } else {
+    map[key] = method
+  }
+}
+
+function resolveFrom (map: Record<string, SortMethod>, normalizedKey: string, fallback: SortMethod, includeOwn: boolean): SortMethod {
+  let key = normalizedKey
+  if (!includeOwn) {
+    key = parentFolderKey(key)
+    if (key === normalizedKey) {
+      return fallback
+    }
+  }
   while (key) {
     if (Object.prototype.hasOwnProperty.call(map, key)) {
       return map[key]
