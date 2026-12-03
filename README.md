@@ -262,7 +262,7 @@ outputs/                  name descending   (chosen once: newest day first)
 └── 2024-05-02/           name descending   (inherited, also for every new day folder)
 ```
 
-Choosing a sorting method in the top-level overview of all folders makes it apply to every folder that has no choice of its own.
+Choosing a sorting method in the top-level overview of all folders makes it apply to every folder that has no choice of its own. On Windows the overview is not above the drives: choose per drive, in the top folder of each drive (e.g. `C:\`).
 
 In the global settings, under *Other*:
 
