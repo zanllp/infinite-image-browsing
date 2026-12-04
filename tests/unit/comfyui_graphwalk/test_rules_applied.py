@@ -105,6 +105,34 @@ class EveryTable(unittest.TestCase):
         g["9"]["inputs"]["positive"] = ref(5)
         self.check(g, "positive", {"cond_blank": ["MyZeroOut"]}, POSITIVE, "")
 
+    def test_prompt_savers(self):
+        g = text_graph()
+        g["2"] = node("MyEncode", text=ref(6), clip=ref(1, 1))  # no known encoder: the sampler's path has no text
+        g["6"] = node("PrimitiveString", value="a red apple")
+        g = with_output(g, save_class="MySave")
+        g["21"]["inputs"]["positive"] = ref(6)
+        self.check(g, "positive", {"save_classes": {"MySave": "images"}}, "", "")  # a save node alone is no source
+        ext = {"save_classes": {"MySave": "images"}, "prompt_savers": {"MySave": None}}
+        self.check(g, "positive", ext, "", "a red apple")
+        # a save node that gets its prompts from a node of its own: the way through the link is named
+        g["21"]["inputs"] = {"images": ref(20), "meta": ref(22)}
+        g["22"] = node("MyMeta", positive=ref(6))
+        ext = {"save_classes": {"MySave": "images"}, "prompt_savers": {"MySave": "meta", "MyMeta": None}}
+        self.check(g, "positive", ext, "", "a red apple")
+
+    def test_inversions(self):
+        # LoadImage -> encode -> MyUnsampler (seed 1) -> KSampler (seed 2) -> KSampler (seed 3) -> save
+        g = basic_graph()
+        g["5"] = node("LoadImage", image="apple.png")
+        g["6"] = node("VAEEncode", pixels=ref(5), vae=ref(1, 2))
+        g["7"] = ksampler(ref(6), seed=1)
+        g["7"]["class_type"] = "MyUnsampler"
+        g["8"] = node("LatentUpscaleBy", samples=ref(7), upscale_method="bilinear", scale_by=1.5)
+        g["9"] = ksampler(ref(8), seed=2)
+        g["10"] = ksampler(ref(9), seed=3)
+        g = with_output(g, sampler="10")
+        self.check(g, "seed", {"inversions": ["MyUnsampler"]}, 1, 2)  # a sampler by its inputs, now an inversion
+
     # --- model, clip, latent ---------------------------------------------------
 
     def test_model_loaders(self):
@@ -215,15 +243,18 @@ class ReachedThroughOtherPaths(unittest.TestCase):
     """Rules read where a walk goes on from another rule (a fallback to a module table shows here)."""
 
     def test_a_latent_class_known_by_rules_starts_the_first_pass(self):
-        # empty latent (4) -> pass 1 (9, seed 1) -> upscale -> pass 2 (11, seed 2); the start has no Empty...Latent name
+        # empty latent (4) -> pass 1 (9, seed 1) -> upscale -> pass 2 (11, seed 2, a prompt of its own); the start has
+        # no Empty...Latent name
         g = basic_graph(seed=1)
         g["4"] = node("MyLatent", width=512, height=768)
+        g["5"] = node("CLIPTextEncode", text="second pass", clip=ref(1, 1))
         g["10"] = node("LatentUpscaleBy", samples=ref(9), upscale_method="bilinear", scale_by=1.5)
-        g["11"] = ksampler(ref(10), seed=2, denoise=0.5)
+        g["11"] = ksampler(ref(10), seed=2, denoise=0.5, positive=ref(5))
         g = with_output(g, sampler="11")
         ext = {"latent_size_classes": ["MyLatent"]}
-        self.assertEqual(get(g, "seed"), 2)  # no start found: the sampler nearest the output
-        self.assertEqual(get(g, "seed", ext), 1)
+        self.assertEqual(get(g, "positive"), "second pass")  # no start found: the sampler nearest the output
+        self.assertEqual(get(g, "positive", ext), POSITIVE)
+        self.assertEqual((get(g, "seed"), get(g, "seed", ext)), (1, 1))  # the first pass, either way
 
     def test_a_latent_class_known_by_rules_ends_the_way_back_of_the_picture(self):
         # the way back goes on through a node that has a latent input, unless rules say it is where it starts
@@ -295,11 +326,19 @@ class Passing(unittest.TestCase):
     def test_a_graph_that_is_no_dict_gives_none_whatever_the_rules(self):
         self.assertIsNone(graphwalk.extract_from_prompt([], DEFAULT_RULES))
 
+    def test_rules_made_with_the_24_tables_of_2_1_still_work(self):
+        names = [f.name for f in dataclasses.fields(Rules) if f.name not in ("prompt_savers", "inversions")]
+        self.assertEqual(len(names), 24)
+        rules = Rules(**{name: getattr(DEFAULT_RULES, name) for name in names})
+        self.assertEqual((rules.prompt_savers, rules.inversions), ({}, frozenset()))
+        self.assertIsNotNone(graphwalk.extract_from_prompt(basic_graph(), rules))
+        self.assertEqual(hash(rules), hash(Rules(**{name: getattr(DEFAULT_RULES, name) for name in names})))
+
     def test_rules_made_by_hand_are_used_as_given(self):
         # no class known at all: nothing is a sampler, a text encoder or a loader by class
         sets = {"sampler_classes", "preview_classes", "cond_passthrough", "cond_combine", "cond_blank",
                 "clip_passthrough", "latent_size_classes", "sampler_noise_device", "sigmas_passthrough",
-                "sigmas_resizers", "show_passthrough"}
+                "sigmas_resizers", "show_passthrough", "inversions"}
         empty = Rules(**{field.name: (frozenset() if field.name in sets else {}) for field in dataclasses.fields(Rules)})
         info = graphwalk.extract_from_prompt(basic_graph(), empty)
         self.assertIsNotNone(info)  # the signature still finds the KSampler
