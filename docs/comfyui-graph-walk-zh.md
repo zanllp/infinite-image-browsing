@@ -12,6 +12,7 @@ IIB 通过图片中保存的工作流图来解析 ComfyUI 图片：从保存图�
 - [Image Saver 与 A1111 文本](#image-saver-与-a1111-文本)
 - [标签和变体](#标签和变体)
 - [已索引的图片](#已索引的图片)
+  - [重新解析图片](#重新解析图片)
 - [回退到此前的代码](#回退到此前的代码)
 - [自定义节点](#自定义节点)
 - [用 `--trace` 调试](#用---trace-调试)
@@ -104,29 +105,46 @@ ComfyUI 图片的种子来自工作流图：遍历能解析出种子时图片才
 
 修改规则文件之后也是如此：修改之前解析的图片不会更新。
 
-如果要在不丢失自定义标签和点赞的情况下重新解析现有图库中的 ComfyUI 图片：先备份 `iib.db`，停止 IIB，然后在 IIB 根目录下、使用 IIB 的 Python 环境和相同的 `IIB_DB_PATH` 运行下面的脚本（容器中则使用相同的卷和环境变量）。`date` 置空后，增量索引器会认为文件已更改，于是重新解析图片、替换其自动标签并保留原有记录，因此自定义标签和点赞不受影响。手动编辑过的条目不会被改动。脚本可以中断后重新运行。
+### 重新解析图片
 
-```python
-import os
-from contextlib import closing
-from scripts.iib.db.datamodel import DataBase
-from scripts.iib.db.update_image_data import add_image_data_single
+IIB 根目录下的 `reparse_comfyui.py` 会就地重新解析现有图库中的 ComfyUI 图片，自定义标签和点赞不受影响。只有当你希望更新之前已索引的图片显示新的值时才需要它；之后索引的图片本来就会按新方式解析。
 
-conn = DataBase.get_conn()
-with closing(conn.cursor()) as cur:
-    cur.execute("SELECT path FROM image WHERE exif_edited = 0 AND exif LIKE '%Source Identifier: ComfyUI%'")
-    paths = [row[0] for row in cur.fetchall()]
-for path in paths:
-    if os.path.isfile(path):
-        conn.execute("UPDATE image SET date = '' WHERE path = ?", (path,))
-        conn.commit()
-        add_image_data_single(path)
-# 重新解析不会减少已无图片使用的标签（例如旧的采样器名称）的计数，因此重新计数并删除。
-conn = DataBase.get_conn()
-conn.execute("UPDATE tag SET count = (SELECT COUNT(*) FROM image_tag WHERE image_tag.tag_id = tag.id) WHERE type <> 'custom'")
-conn.execute("DELETE FROM tag WHERE type <> 'custom' AND NOT EXISTS (SELECT 1 FROM image_tag WHERE image_tag.tag_id = tag.id)")
-conn.commit()
+1. **停止 IIB。**
+2. 在 IIB 所在文件夹（含有 `app.py` 的那个）打开终端，并使用 IIB 运行所用的 Python 环境。
+3. 先查看，不会改动任何内容：
+   ```
+   python reparse_comfyui.py
+   ```
+   它会显示数据库中有多少张 ComfyUI 图片，以及其中能找到多少个文件。
+4. 重新解析：
+   ```
+   python reparse_comfyui.py --force
+   ```
+   它会先在原文件旁复制一份数据库（`iib.db.bak-<日期>`），然后每处理 500 张图片显示一次进度。可以中断后重新运行。
+5. **启动 IIB。**
+
+想先在少量图片上试用，可加上 `--limit 20`。数据库即 IIB 使用的那个：`--db_path`，否则为环境变量 `IIB_DB_PATH`，否则为当前文件夹中的 `iib.db`。在 IIB 中手动编辑过元数据的图片不会被改动。找不到文件的图片（已移动、已删除、文件夹未挂载）会被跳过。
+
+<details>
+<summary>在 Docker 中运行 IIB</summary>
+
+脚本必须能看到与 IIB 相同的数据库和图片文件夹，所以要在 IIB 停止的状态下，用相同的卷和环境变量在容器中运行。使用 Docker Compose 时，在 `compose.yaml` 所在文件夹、使用你的 IIB 服务名：
+
 ```
+docker compose stop <service>
+docker compose run --rm <service> python reparse_comfyui.py
+docker compose run --rm <service> python reparse_comfyui.py --force
+docker compose start <service>
+```
+
+只有镜像由包含该脚本的版本构建时，镜像中才有它。
+</details>
+
+<details>
+<summary>它做了什么</summary>
+
+对数据库中文件存在的每张 ComfyUI 图片，它先清空该图片保存的日期，再让 IIB 自己的索引器重新解析文件。索引器随后删除该图片的自动标签（模型、采样器、LoRA、提示词等），把新的元数据和标签写入同一条记录并恢复日期，因此挂在这条记录上的自定义标签和点赞得以保留。最后它重新统计自动标签，并删除已无图片使用的标签（例如旧的采样器名称），因为重新解析不会减少它们的计数。自定义标签不受影响。
+</details>
 
 ## 回退到此前的代码
 

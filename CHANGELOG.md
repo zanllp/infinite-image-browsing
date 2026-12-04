@@ -8,7 +8,7 @@ ComfyUI images are now parsed by walking the workflow graph stored in the image,
 - The `Model` tag is the file name without folder and extension; for Image Saver images the `Sampler` tag is the ComfyUI name (`euler`, not `Euler`).
 - Model hash, hashes and Civitai resources of an A1111 text next to the graph are read from PNG only.
 - Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`.
-- Already indexed images keep their metadata until they are indexed again. "Rebuild image index" renews their tags, not the stored metadata that the detail panel shows and the image variants read.
+- Already indexed images keep their metadata until they are indexed again. "Rebuild image index" renews their tags, not the stored metadata that the detail panel shows and the image variants read. `python reparse_comfyui.py` parses the ComfyUI images of an existing library again and keeps custom tags and likes; see [ComfyUI Graph Walk](docs/comfyui-graph-walk.md#parse-the-images-again).
 
 ### ✨ Image variants: seed and parameter variants from the metadata
 A second view next to Duplicate Images groups images generated from the same prompt: seed variants (same prompt, different seeds) and parameter variants (same prompt and seed, different model, sampler, steps, CFG or other settings).
@@ -980,7 +980,7 @@ ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此
 - `Model` 标签是不含文件夹和扩展名的文件名；Image Saver 图片的 `Sampler` 标签是 ComfyUI 中的名称（`euler`，而不是 `Euler`）。
 - 工作流图之外的 A1111 文本中的模型哈希、哈希和 Civitai 资源只从 PNG 读取。
 - 自定义节点可通过 `IIB_COMFYUI_PARSER_RULES` 指定的 JSON 规则文件添加。
-- 已索引的图片在重新索引之前保留原有的元数据。“重建图像索引”会更新标签，但不会更新已保存的元数据（详情面板显示、图像变体读取的内容）。
+- 已索引的图片在重新索引之前保留原有的元数据。“重建图像索引”会更新标签，但不会更新已保存的元数据（详情面板显示、图像变体读取的内容）。`python reparse_comfyui.py` 可重新解析现有图库中的 ComfyUI 图片，并保留自定义标签和点赞，详见 [ComfyUI 图遍历解析](docs/comfyui-graph-walk-zh.md#重新解析图片)。
 
 ### ✨ 图像变体：从元数据中查找种子变体与参数变体
 在重复图像旁新增视图，把同一提示词生成的图片归为一组：种子变体（提示词相同，种子不同）和参数变体（提示词和种子相同，模型、采样器、步数、CFG 或其他设置不同）。

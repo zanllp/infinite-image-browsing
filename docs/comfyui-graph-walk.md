@@ -12,6 +12,7 @@ The previous parser read steps and sampler name from the sampler node and the mo
 - [Image Saver and the A1111 text](#image-saver-and-the-a1111-text)
 - [Tags and variants](#tags-and-variants)
 - [Images that are already indexed](#images-that-are-already-indexed)
+  - [Parse the images again](#parse-the-images-again)
 - [Fallback to the previous code](#fallback-to-the-previous-code)
 - [Nodes of your own](#nodes-of-your-own)
 - [Debugging with `--trace`](#debugging-with---trace)
@@ -104,29 +105,46 @@ Images that are already indexed keep the metadata they were indexed with until t
 
 The same holds after a change to the rules file: images parsed before the change are not updated.
 
-To parse the ComfyUI images of an existing library again without losing custom tags and likes, back up `iib.db`, stop IIB and run the following from IIB's root folder, with IIB's Python environment and the same `IIB_DB_PATH` (in a container: with the same volumes and environment). An empty `date` makes the incremental indexer treat the file as changed; it then parses the image again, replaces its automatic tags and keeps the row, so custom tags and likes stay. Manually edited entries are not touched. The script can be interrupted and run again.
+### Parse the images again
 
-```python
-import os
-from contextlib import closing
-from scripts.iib.db.datamodel import DataBase
-from scripts.iib.db.update_image_data import add_image_data_single
+`reparse_comfyui.py` in IIB's root folder parses the ComfyUI images of an existing library again, in place. Custom tags and likes stay. You need it only if you want the images indexed before the update to show the new values; images indexed from now on are parsed anew anyway.
 
-conn = DataBase.get_conn()
-with closing(conn.cursor()) as cur:
-    cur.execute("SELECT path FROM image WHERE exif_edited = 0 AND exif LIKE '%Source Identifier: ComfyUI%'")
-    paths = [row[0] for row in cur.fetchall()]
-for path in paths:
-    if os.path.isfile(path):
-        conn.execute("UPDATE image SET date = '' WHERE path = ?", (path,))
-        conn.commit()
-        add_image_data_single(path)
-# Tags no image uses any more (an old sampler name, say) are not counted down by the re-parse.
-conn = DataBase.get_conn()
-conn.execute("UPDATE tag SET count = (SELECT COUNT(*) FROM image_tag WHERE image_tag.tag_id = tag.id) WHERE type <> 'custom'")
-conn.execute("DELETE FROM tag WHERE type <> 'custom' AND NOT EXISTS (SELECT 1 FROM image_tag WHERE image_tag.tag_id = tag.id)")
-conn.commit()
+1. **Stop IIB.**
+2. Open a terminal in IIB's folder (the one with `app.py`), with the Python environment IIB runs in.
+3. Look first, nothing is changed:
+   ```
+   python reparse_comfyui.py
+   ```
+   It prints how many ComfyUI images the database holds and how many of their files it finds.
+4. Parse them again:
+   ```
+   python reparse_comfyui.py --force
+   ```
+   It first copies the database next to the original (`iib.db.bak-<date>`), then prints its progress every 500 images. You can interrupt it and start it again.
+5. **Start IIB.**
+
+To try it on a few images first, add `--limit 20`. The database is the one IIB uses: `--db_path`, else the environment variable `IIB_DB_PATH`, else `iib.db` in the current folder. Images whose metadata you edited by hand in IIB are left alone. Images whose file is not found (moved, deleted, folder not mounted) are skipped.
+
+<details>
+<summary>IIB in Docker</summary>
+
+The script has to see the same database and the same image folders as IIB, so run it in a container with the same volumes and environment, while IIB itself is stopped. With Docker Compose, in the folder of your `compose.yaml` and with the name of your IIB service:
+
 ```
+docker compose stop <service>
+docker compose run --rm <service> python reparse_comfyui.py
+docker compose run --rm <service> python reparse_comfyui.py --force
+docker compose start <service>
+```
+
+The script is in the image only if the image was built from a version that contains it.
+</details>
+
+<details>
+<summary>What it does</summary>
+
+For every ComfyUI image of the database whose file exists, it empties the stored date of the image and lets IIB's own indexer parse the file again. The indexer then removes the image's automatic tags (model, sampler, LoRA, prompt, ...), writes the new metadata and tags into the same row and restores the date, so custom tags and likes, which hang on the row, stay. Afterwards it counts the automatic tags again and removes those that no image has any more (an old sampler name, say), as the re-parse does not count them down. Custom tags are not touched.
+</details>
 
 ## Fallback to the previous code
 
