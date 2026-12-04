@@ -104,6 +104,30 @@ Images that are already indexed keep the metadata they were indexed with until t
 
 The same holds after a change to the rules file: images parsed before the change are not updated.
 
+To parse the ComfyUI images of an existing library again without losing custom tags and likes, back up `iib.db`, stop IIB and run the following from IIB's root folder, with IIB's Python environment and the same `IIB_DB_PATH` (in a container: with the same volumes and environment). An empty `date` makes the incremental indexer treat the file as changed; it then parses the image again, replaces its automatic tags and keeps the row, so custom tags and likes stay. Manually edited entries are not touched. The script can be interrupted and run again.
+
+```python
+import os
+from contextlib import closing
+from scripts.iib.db.datamodel import DataBase
+from scripts.iib.db.update_image_data import add_image_data_single
+
+conn = DataBase.get_conn()
+with closing(conn.cursor()) as cur:
+    cur.execute("SELECT path FROM image WHERE exif_edited = 0 AND exif LIKE '%Source Identifier: ComfyUI%'")
+    paths = [row[0] for row in cur.fetchall()]
+for path in paths:
+    if os.path.isfile(path):
+        conn.execute("UPDATE image SET date = '' WHERE path = ?", (path,))
+        conn.commit()
+        add_image_data_single(path)
+# Tags no image uses any more (an old sampler name, say) are not counted down by the re-parse.
+conn = DataBase.get_conn()
+conn.execute("UPDATE tag SET count = (SELECT COUNT(*) FROM image_tag WHERE image_tag.tag_id = tag.id) WHERE type <> 'custom'")
+conn.execute("DELETE FROM tag WHERE type <> 'custom' AND NOT EXISTS (SELECT 1 FROM image_tag WHERE image_tag.tag_id = tag.id)")
+conn.commit()
+```
+
 ## Fallback to the previous code
 
 These images are parsed by the code that was used before the graph walk:

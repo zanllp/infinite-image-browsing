@@ -104,6 +104,30 @@ ComfyUI 图片的种子来自工作流图：遍历能解析出种子时图片才
 
 修改规则文件之后也是如此：修改之前解析的图片不会更新。
 
+如果要在不丢失自定义标签和点赞的情况下重新解析现有图库中的 ComfyUI 图片：先备份 `iib.db`，停止 IIB，然后在 IIB 根目录下、使用 IIB 的 Python 环境和相同的 `IIB_DB_PATH` 运行下面的脚本（容器中则使用相同的卷和环境变量）。`date` 置空后，增量索引器会认为文件已更改，于是重新解析图片、替换其自动标签并保留原有记录，因此自定义标签和点赞不受影响。手动编辑过的条目不会被改动。脚本可以中断后重新运行。
+
+```python
+import os
+from contextlib import closing
+from scripts.iib.db.datamodel import DataBase
+from scripts.iib.db.update_image_data import add_image_data_single
+
+conn = DataBase.get_conn()
+with closing(conn.cursor()) as cur:
+    cur.execute("SELECT path FROM image WHERE exif_edited = 0 AND exif LIKE '%Source Identifier: ComfyUI%'")
+    paths = [row[0] for row in cur.fetchall()]
+for path in paths:
+    if os.path.isfile(path):
+        conn.execute("UPDATE image SET date = '' WHERE path = ?", (path,))
+        conn.commit()
+        add_image_data_single(path)
+# 重新解析不会减少已无图片使用的标签（例如旧的采样器名称）的计数，因此重新计数并删除。
+conn = DataBase.get_conn()
+conn.execute("UPDATE tag SET count = (SELECT COUNT(*) FROM image_tag WHERE image_tag.tag_id = tag.id) WHERE type <> 'custom'")
+conn.execute("DELETE FROM tag WHERE type <> 'custom' AND NOT EXISTS (SELECT 1 FROM image_tag WHERE image_tag.tag_id = tag.id)")
+conn.commit()
+```
+
 ## 回退到此前的代码
 
 以下图片使用图遍历出现之前的代码解析：
