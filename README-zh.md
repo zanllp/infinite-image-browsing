@@ -344,10 +344,11 @@ https://github.com/user-attachments/assets/c1279556-d255-4e71-b230-48523a4859bf
 
 ## ComfyUI 图遍历解析
 
-ComfyUI 图片通过图片中保存的工作流图来解析：从保存图片的节点反向追溯到生成它的采样器，再追溯到为每个值提供数据的节点。提示词、模型、LoRA、种子、步数、CFG、采样器、调度器、Clip skip 和图片尺寸都从其来源读取，即使经过 Reroute、LoRA 加载器、条件、开关或文本节点也是如此。如果工作流中有多个采样器（高清修复、精修、细节修复），则读取生成最终保存图片的那个。无法确定的值保持为空，不做猜测。
+ComfyUI 图片通过图片中保存的工作流图来解析：从保存图片的节点反向追溯到生成它的采样器，再追溯到为每个值提供数据的节点。提示词、模型、LoRA、种子、步数、CFG、采样器、调度器、Clip skip 和图片尺寸都从其来源读取，即使经过 Reroute、LoRA 加载器、条件、开关或文本节点也是如此。如果工作流中有多个采样器（高清修复、精修、细节修复），则读取生成最终保存图片的那个，第一遍采样从遍历器认识的空潜空间开始时，所有内容取自这一遍，与 A1111 的写法一致；否则（图生图，或遍历器不认识的起点）提示词、模型和 LoRA 取自最靠近输出的采样器，只有种子、步数、CFG、采样器和调度器取自第一遍采样。反演（`BNK_Unsampler`、翻转的 sigmas）从不算第一遍采样；不写入高清修复字段。无法确定的值保持为空，不做猜测。`ResolutionSelector` 节点的尺寸由其宽高比、百万像素数和 `multiple` 计算得出（2026-06-08 之前的 ComfyUI 没有 `multiple`：尺寸保持为空）。
 
 - **回退**：没有已知采样器的图片，以及解析出错的图片，使用此前的代码解析。该代码从采样器节点读取步数和采样器名称，从接在其 model 输入上的节点读取模型，并从沿途找到的文本控件中猜测提示词；不会从工作流图读取种子、CFG、调度器或尺寸。设置 `IIB_COMFYUI_EXTRACT_ALL_PROMPTS=true` 时，所有 ComfyUI 图片都使用该代码。
 - **未知文本节点**：对于没有规则的节点，遍历器只从其 `value`、`text`、`string`、`populated_text` 或 `trigger_words` 控件读取文本。如果提示词经过把文本放在别处的节点（例如带有 `prompt` 输入的节点 `MyPrompter`），提示词为空，而此前的代码会去猜测。这是有意为之（空提示词好过错误的提示词）；为该节点添加规则即可重新读取，见[自定义节点](#自定义节点)。
+- **来自 Image Saver 节点的提示词**：如果某个提示词的条件路径没有定论（止于遍历器不认识的节点、死路，或无法解析的文本），而保存图片的是 `Image Saver` 节点，或 `metadata` 来自 `Image Saver Metadata` 的 `Image Saver Simple`，则已连接的 `positive` 或 `negative` 输入的文本即为提示词。它只补全尚无定论的部分，不适用于：工作流图本身已使文本为空的情况、条件路径止于有意清空条件的节点（`ConditioningZeroOut`）、采样器或引导器没有该输入（`BasicGuider` 没有负向提示词）、`Image Saver (From Pipe)`，以及保存节点控件中的字面值；也不会读取 A1111 文本。
 - **Image Saver 等节点**：在工作流图之外还带有 A1111 `parameters` 文本的 PNG 图片，从工作流图读取。只有文本中的资源信息（模型哈希、哈希、LoRA 哈希、Civitai 资源）取自该文本，对应 `Model hash`、`Hashes`、`Lora hashes` 和 `Civitai resources`。因此采样器和调度器使用 ComfyUI 中的名称（`euler`、`Schedule type: normal`），而不是文本中的写法，只存在于文本中的字段（`Version`、`Denoising strength`）不会读取。资源信息只从 PNG 读取：在工作流图之外还在 EXIF UserComment 中带有 A1111 文本的 WEBP 或 JPEG 没有这些资源信息。
 - **标签和变体**：工作流图中的 `Model` 标签是不含文件夹和扩展名的文件名（`sd_xl_base_1.0`，而不是 `SDXL/sd_xl_base_1.0.safetensors`），Image Saver 图片的 `Sampler` 标签是 ComfyUI 中的名称（`euler`，而不是 `Euler`）。
 - **已索引的图片**在重新索引之前保留原有的元数据。标签以及图像变体读取的元数据都是在索引时生成的，因此在只重新索引了一部分的图库中，`Model` 和 `Sampler` 标签以及参数变体会混杂新旧值，直到重建索引（重新解析所有图片）。
