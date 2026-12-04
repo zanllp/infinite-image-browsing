@@ -100,7 +100,7 @@ Seeds of ComfyUI images come from the graph: an image has one when the walk can 
 
 ## Images that are already indexed
 
-Images that are already indexed keep the metadata they were indexed with until they are indexed again. Tags and the metadata that image variants read are made when an image is indexed. In a library that is only partly re-indexed, the `Model` and `Sampler` tags and the parameter variants therefore mix the old and the new values. Rebuilding the index parses every image again and makes them uniform.
+Images that are already indexed keep the metadata they were indexed with until they are indexed again. Tags and the metadata that image variants read are made when an image is indexed. In a library that is only partly re-indexed, the `Model` and `Sampler` tags and the parameter variants therefore mix the old and the new values. "Rebuild image index" renews the automatic tags from a new parse, but not the metadata stored with the image, which the detail panel shows and the variants read; that is renewed only when the image is indexed again.
 
 The same holds after a change to the rules file: images parsed before the change are not updated.
 

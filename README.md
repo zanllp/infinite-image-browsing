@@ -14,7 +14,7 @@
 | ---------------------- | ---------------- |  ----------- |
 | Stable Diffusion web UI| Supported        |  Built-in    |
 | Stable Diffusion web UI (Stealth)| Supported  ([default: disabled](https://github.com/zanllp/sd-webui-infinite-image-browsing/blob/main/.env.example#L49))      |  Built-in    |
-| ComfyUI                | Partially supported |  Built-in    |
+| ComfyUI                | Supported        |  Built-in    |
 | Fooocus                | Supported        |  Built-in    |
 | NovelAI                | Supported    |  Built-in    |
 | StableSwarmUI          | Supported    |  Built-in    |
@@ -365,7 +365,7 @@ All routes are below `/infinite_image_browsing/db/`.
 
 ## ComfyUI Graph Walk
 
-ComfyUI images are parsed by following the workflow graph stored in the image, from the node that saved the picture back to the sampler that made it and on to the nodes that supplied each value. Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are read where they come from. A value that cannot be resolved stays empty instead of being guessed; this includes the prompt behind a text node the parser does not know. Images without a sampler it knows, and images it fails on, are parsed by the code that was used before. Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`.
+ComfyUI images are parsed by following the workflow graph stored in the image, from the node that saved the picture back to the sampler that made it and on to the nodes that supplied each value. Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are read where they come from. A value that cannot be resolved stays empty instead of being guessed; this includes the prompt behind a text node the parser does not know. Images without a sampler it knows, and images it fails on, are parsed by the code that was used before. Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`. Images that are already indexed keep the metadata they were indexed with.
 
 See [ComfyUI Graph Walk](docs/comfyui-graph-walk.md) for how the walk works, what it leaves empty, and how to add nodes and debug a graph.
 
