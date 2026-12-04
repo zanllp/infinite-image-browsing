@@ -352,7 +352,7 @@ Groups of **seed variants** and **parameter variants**, read from the generation
 
 ### How it Works
 
-- **Prompt**: the positive prompt as raw text without `<lora:…>` tags, the negative prompt, and the LoRAs (name and weight, sorted). Images without a positive prompt or without a parameter line take no part; the view counts them. Images without a seed take no part either. A ComfyUI image has a seed when the graph walk can resolve it (it can be missing, for example when it comes from a node the walker does not know), or when it is parsed by the older code from an A1111 `parameters` text that has one; otherwise it has none.
+- **Prompt**: the positive prompt as raw text without `<lora:…>` tags, the negative prompt, and the LoRAs (name and weight, sorted). Images without a positive prompt or without a parameter line take no part; the view counts them. Images without a seed take no part either (a ComfyUI image has one only if it could be read from the graph).
 - **Seed variants**: images with the same prompt and at least the minimum number of different seeds.
 - **Parameter variants**: images with the same prompt, seed and size and more than one set of generation parameters: every field of the parameter line except seed, size and source, for example model, sampler, steps, CFG, clip skip, hires fix or ADetailer.
 - **Cost**: the groups are computed once per data state and cached. For 100000 images, reading and grouping takes about one second; a cached request about 0.2 s.
@@ -365,30 +365,9 @@ All routes are below `/infinite_image_browsing/db/`.
 
 ## ComfyUI Graph Walk
 
-ComfyUI images are parsed by following the workflow graph that is stored in the image: from the node that saved the picture back to the sampler that made it, and from there to the nodes that supplied each value. Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are read where they come from, also when they pass through Reroute, LoRA loader, conditioning, switch or text nodes. If a graph has several samplers (hires fix, refiner, detailer), the one that made the saved picture is read, where the first pass starts at an empty latent the walker knows, everything comes from that pass, as A1111 writes it, and otherwise (img2img, a start the walker does not know) prompts, model and LoRAs come from the sampler nearest the output and only seed, steps, CFG scale, sampler and scheduler from the first pass. An inversion (`BNK_Unsampler`, flipped sigmas) is never a first pass. There are no hires fields. A value that cannot be resolved stays empty instead of being guessed. The size of a `ResolutionSelector` node is calculated from its aspect ratio, megapixels and multiple (a ComfyUI from before 2026-06-08 has no `multiple`: the size stays empty).
+ComfyUI images are parsed by following the workflow graph stored in the image, from the node that saved the picture back to the sampler that made it and on to the nodes that supplied each value. Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are read where they come from. A value that cannot be resolved stays empty instead of being guessed; this includes the prompt behind a text node the parser does not know. Images without a sampler it knows, and images it fails on, are parsed by the code that was used before. Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`.
 
-- **Fallback**: images without a sampler the walker knows, and images it fails on, are parsed by the code that was used before. It reads steps and sampler name from the sampler node and the model from the node wired to its model input, and guesses the prompts from the text widgets it finds along the way; it reads no seed, CFG scale, scheduler or size from the graph. With `IIB_COMFYUI_EXTRACT_ALL_PROMPTS=true` that code is used for every ComfyUI image.
-- **Unknown text nodes**: the walker reads the text of a node it has no rule for only from its `value`, `text`, `string`, `populated_text` or `trigger_words` widget. If the prompt comes through a node that keeps its text elsewhere, for example a node `MyPrompter` with a `prompt` input, the prompt is empty where the previous code guessed it. That is intended (an empty prompt is better than a wrong one); a rule for the node reads it again, see [Nodes of your own](#nodes-of-your-own).
-- **Prompts from an Image Saver node**: where the conditioning path of a prompt is left open (it ends at a node the walker does not know, at a dead end, or at a text that does not resolve) and the picture was saved by an `Image Saver` node, or by an `Image Saver Simple` whose `metadata` comes from an `Image Saver Metadata`, the text at the connected `positive` or `negative` input is the prompt. It only fills what is open. It does not apply to a text that the graph makes empty itself, to a path that ends in a node that blanks the conditioning on purpose (`ConditioningZeroOut`), to a sampler or guider without that input (`BasicGuider` has no negative prompt), to `Image Saver (From Pipe)`, or to a literal in the saver's widget; the A1111 text is not read for it.
-- **Image Saver and similar nodes**: PNGs that carry an A1111 `parameters` text next to the graph are read from the graph. Only the resources in that text (model hash, hashes, LoRA hashes, Civitai resources) are taken from it, as `Model hash`, `Hashes`, `Lora hashes` and `Civitai resources`. Sampler and scheduler are therefore the ComfyUI names (`euler`, `Schedule type: normal`), not the spelling in the text, and fields that only the text has (`Version`, `Denoising strength`) are not taken. Resources are read from PNG only: a WEBP or JPEG with an A1111 text in the EXIF UserComment next to the graph has none of them.
-- **Tags and variants**: the `Model` tag of a graph is the file name without folder and extension (`sd_xl_base_1.0`, not `SDXL/sd_xl_base_1.0.safetensors`), and the `Sampler` tag of an Image Saver image is the ComfyUI name (`euler`, not `Euler`).
-- **Already indexed images** keep the metadata they were indexed with until they are indexed again. Tags and the metadata that image variants read are made at indexing, so in a partly re-indexed library the `Model` and `Sampler` tags and the parameter variants mix the old and the new values until the index is rebuilt, which parses every image again.
-
-### Nodes of your own
-
-Nodes that the walker does not know (your own, or from a node pack that is not covered) are added with a JSON rules file. Set `IIB_COMFYUI_PARSER_RULES` to its absolute path (inside the container if IIB runs in one) and restart IIB; the file is read once, when the first ComfyUI image is parsed. The keys are the names of the rule tables, for example:
-
-```json
-{
-  "text_passthrough": {"MyPromptNode": "prompt"},
-  "save_classes": {"MySaveNode": "images"},
-  "cond_blank": ["MyZeroOutNode"]
-}
-```
-
-Here `MyPromptNode` hands on the text of its `prompt` input, `MySaveNode` is an output node that takes its picture from `images`, and `MyZeroOutNode` discards the conditioning that goes through it. The tables and the form of their entries are listed in `scripts/iib/parsers/graphwalk.py` (the class tables at the top of the file, and `Rules.extend`).
-
-The file only adds classes: a class that a built-in rule already reads differently is an error. It is checked as a whole. If it cannot be read or has any wrong entry, none of it applies, the built-in classes are used and the log shows a warning that lists the problems.
+See [ComfyUI Graph Walk](docs/comfyui-graph-walk.md) for how the walk works, what it leaves empty, and how to add nodes and debug a graph.
 
 ## Natural Language Categorization & Search (Experimental)
 
