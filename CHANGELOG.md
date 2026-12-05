@@ -2,6 +2,9 @@
 # English
 
 ## Next
+### 🐛 Generation info values in quotes are read as structure
+Quoted values that contain JSON (e.g. `Hashes`, `Civitai resources`, `FreeU Stages`) are now read as structured data in the details panel instead of as text with surrounding quotes.
+
 ### ✨ ComfyUI: parameters read from the workflow graph
 ComfyUI images are now parsed by walking the workflow graph stored in the image, so seed, CFG scale, scheduler, clip skip, image size and values that pass through other nodes are read as well. Details in [ComfyUI Graph Walk](docs/comfyui-graph-walk.md).
 - Prompts that come through a text node the parser does not know are empty, not guessed.
@@ -974,6 +977,9 @@ Triggered under the same circumstances as above, there will be a button to updat
 # 中文
 
 ## Next
+### 🐛 引号内的生成信息值按结构读取
+包含 JSON 的引号值（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在在详情面板中按结构数据读取，而不是带引号的文本。
+
 ### ✨ ComfyUI：从工作流图读取参数
 ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此种子、CFG、调度器、Clip skip、图片尺寸以及经过其他节点的值也会读取。详见 [ComfyUI 图遍历解析](docs/comfyui-graph-walk-zh.md)。
 - 经过解析器不认识的文本节点的提示词为空，而不是猜测。

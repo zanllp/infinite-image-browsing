@@ -6,7 +6,7 @@ import type { TreeProps } from 'ant-design-vue/es/tree'
 import * as Path from '@/util/path'
 import { FileNodeInfo, getTargetFolderFiles, mkdirs } from '@/api/files'
 import { checkPathExists, setTargetFrameAsCover, getImageGenerationInfo, openWithDefaultApp } from '@/api'
-import { parse } from '@/util/stable-diffusion-image-metadata'
+import { parse, formatGenInfoValue } from '@/util/stable-diffusion-image-metadata'
 import { t } from '@/i18n'
 import { downloadFiles, formatDuration, globalEvents, toRawFileUrl, toStreamVideoUrl, toStreamAudioUrl } from '@/util'
 import { getCachedVideoDuration } from '@/util/videoDuration'
@@ -368,7 +368,7 @@ const openMediaModalImpl = (
                 <code style={{ fontSize: '12px', display: 'block', padding: '8px 12px', background: 'var(--zp-secondary-background)', borderRadius: '6px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: '1.5em', color: 'var(--zp-primary)', opacity: 0.7 }}>
                   {Object.entries(geninfoStruct())
                     .filter(([key]) => key !== 'prompt' && key !== 'negativePrompt')
-                    .map(([key, value]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${value}`)
+                    .map(([key, value]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${formatGenInfoValue(value)}`)
                     .join('\n')}
                 </code>
               </div>

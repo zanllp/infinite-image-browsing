@@ -71,6 +71,14 @@ const preproccessConfigs = [
   //...There should be many configs that need to be preprocessed in the future
 ];
 
+export const formatGenInfoValue = (v: any) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v))
+// objects as a quoted JSON string; text with a comma, colon or line break quoted as A1111 writes it
+export const quoteGenInfoValue = (v: any) => {
+  if (v !== null && typeof v === 'object') return JSON.stringify(JSON.stringify(v))
+  const text = String(v)
+  return /[,:\n]/.test(text) ? JSON.stringify(text) : text
+}
+
 export function parse(parameters: string): ImageMeta {
   const metadata: ImageMeta = {};
   if (!parameters) return metadata;
@@ -117,10 +125,21 @@ export function parse(parameters: string): ImageMeta {
   let match;
   while ((match = regex.exec(detailsLine)) !== null) {
     let k = match[1];
-    const v = match[2].replace(/\\(.)/g, '$1');
+    // a quoted value is a JSON string literal; only text starting with { or [ becomes structure
+    let v = match[2].replace(/\\(.)/g, '$1');
+    let structured = true;
+    if (match[2].startsWith('"')) {
+      try {
+        v = JSON.parse(match[2]);
+        structured = /^\s*[{[]/.test(v);
+      } catch (e) {
+        // not a valid literal: keep the current path
+      }
+    }
     if (!k) continue;
     k = getImageMetaKey(k, imageMetaKeyMap);
-    metadata[k.trim()] = tryParseJson((v ?? '').trim());
+    const trimmed = (v ?? '').trim();
+    metadata[k.trim()] = structured ? tryParseJson(trimmed) : trimmed;
   }
 
   // 这些信息不是很重要，所以推后

@@ -6,7 +6,7 @@ import { FileNodeInfo } from '@/api/files'
 import { getImageGenerationInfo } from '@/api'
 import { watch, ref } from 'vue'
 import { createReactiveQueue } from '@/util'
-import { parse } from '@/util/stable-diffusion-image-metadata'
+import { parse, formatGenInfoValue } from '@/util/stable-diffusion-image-metadata'
 import { useGlobalStore } from '@/store/useGlobalStore'
 
 const props = defineProps<{
@@ -36,7 +36,7 @@ function preprocessGenerationInfo (info: any) {
     if (key == 'prompt' || key == 'negativePrompt') {
       continue
     }
-    formatted += key + ': ' + value + '\r\n'
+    formatted += key + ': ' + formatGenInfoValue(value) + '\r\n'
     seenKeys.push(key)
   }
 
