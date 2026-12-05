@@ -130,3 +130,14 @@ test('the display drops the computed resources', () => {
   strict.equal(shown['Lora hashes'], 'example-lora: 0123456789ab')
   strict.equal(parsed.resources.length, 2)
 })
+
+test('the display shows FreeU stages as one row each', () => {
+  const parsed = parse(`Steps: 30, ${FREEU_STAGES}, FreeU Version: 2\nprompt\nNegative prompt: none`)
+  const shown = withoutDerivedDuplicates(parsed)
+  strict.deepEqual(Object.keys(shown).filter((k) => k.startsWith('FreeU')), ['FreeU Stage 1', 'FreeU Stage 2', 'FreeU Version'])
+  strict.equal(shown['FreeU Stage 1'], 'backbone 1.2, skip 0.9')
+  strict.equal(shown['FreeU Stage 2'], 'backbone 1.4, skip 0.2')
+  same(parsed['FreeU Stages'].length, 2)
+  const odd = withoutDerivedDuplicates({ 'FreeU Stages': 'text' })
+  strict.equal(odd['FreeU Stages'], 'text')
+})

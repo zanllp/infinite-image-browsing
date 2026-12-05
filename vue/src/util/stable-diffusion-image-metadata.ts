@@ -79,6 +79,9 @@ export const quoteGenInfoValue = (v: any) => {
   return /[,:\n]/.test(text) ? JSON.stringify(text) : text
 }
 
+const isPlainObjectArray = (v: any): v is Record<string, any>[] =>
+  Array.isArray(v) && v.every((x) => x && typeof x === 'object' && !Array.isArray(x))
+
 // the hash values a "Lora hashes" row lists, e.g. "a: 111, b: 222" → Set {"111", "222"}; matched by value so the
 // name format (and any colon in it) does not matter
 const loraHashValues = (row: unknown): Set<string> => {
@@ -91,14 +94,18 @@ const loraHashValues = (row: unknown): Set<string> => {
   return values
 }
 
-// for display: leave out what the other rows already say.
+// for display: leave out what the other rows already say and show FreeU stages as rows.
 // The model hash and the lora hashes have rows of their own ("Model hash", "Lora hashes"), so they leave the
 // Hashes objects (written "Hashes" and computed "hashes"); an object left empty disappears, and a hash that no
 // row covers stays. The computed "resources" only restate the model row, the Lora hashes row and <lora:> tags.
 export function withoutDerivedDuplicates<T extends Record<string, any>>(meta: T): T {
   const out: Record<string, any> = {}
   for (const [key, value] of Object.entries(meta)) {
-    out[key] = value
+    if (key === 'FreeU Stages' && isPlainObjectArray(value)) {
+      value.forEach((stage, i) => {
+        out[`FreeU Stage ${i + 1}`] = Object.entries(stage).map(([k, v]) => `${k.replace(/_factor$/, '')} ${v}`).join(', ')
+      })
+    } else out[key] = value
   }
   delete out.resources
   const modelHash = out['Model hash']
