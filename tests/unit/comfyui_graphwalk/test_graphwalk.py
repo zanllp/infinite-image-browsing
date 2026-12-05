@@ -267,6 +267,51 @@ class TextNodes(unittest.TestCase):
         g = self.text_graph("RegexReplace", string=POSITIVE, regex_pattern="(", replace="x")
         self.assertEqual(self.positive(g), POSITIVE)
 
+    def test_string_concatenate_with_an_unresolved_input_gives_no_text(self):
+        for unresolved in ("string_a", "string_b", "both", "delimiter"):
+            with self.subTest(unresolved=unresolved):
+                g = self.text_graph(
+                    "StringConcatenate",
+                    string_a=ref(6) if unresolved in ("string_a", "both") else "a red apple",
+                    string_b=ref(7) if unresolved in ("string_b", "both") else "on a table",
+                    delimiter=ref(8) if unresolved == "delimiter" else ", ",
+                )
+                g["6"] = node("SomethingUnknown")
+                g["7"] = node("SomethingUnknown")
+                g["8"] = node("SomethingUnknown")
+                self.assertEqual(self.positive(g), "")
+
+    def test_string_concatenate_without_a_required_input_gives_no_text(self):
+        g = self.text_graph("StringConcatenate", string_a="a red apple", delimiter=", ")
+        self.assertEqual(self.positive(g), "")
+
+    def test_string_function_with_an_unresolved_input_gives_no_text(self):
+        cases = (
+            ("append", dict(action="append", tidy_tags="no", text_a="a red apple", text_b=ref(6))),
+            ("replace, pattern unresolved",
+             dict(action="replace", tidy_tags="no", text_a="a red apple", text_b=ref(6), text_c="green")),
+            ("replace, replacement unresolved",
+             dict(action="replace", tidy_tags="no", text_a="a red apple", text_b="red", text_c=ref(7))),
+        )
+        for name, widgets in cases:
+            with self.subTest(case=name):
+                g = self.text_graph("StringFunction|pysssss", **widgets)
+                g["6"] = node("SomethingUnknown")
+                g["7"] = node("SomethingUnknown")
+                self.assertEqual(self.positive(g), "")
+
+    def test_regex_replace_with_an_unresolved_pattern_or_replacement_gives_no_text(self):
+        cases = (
+            ("pattern", dict(regex_pattern=ref(6), replace="green")),  # was: the replacement between every character
+            ("replacement", dict(regex_pattern="red", replace=ref(7))),
+        )
+        for name, widgets in cases:
+            with self.subTest(case=name):
+                g = self.text_graph("RegexReplace", string=POSITIVE, **widgets)
+                g["6"] = node("SomethingUnknown")
+                g["7"] = node("SomethingUnknown")
+                self.assertEqual(self.positive(g), "")
+
 
 class Robustness(unittest.TestCase):
     def test_non_dict_input(self):
