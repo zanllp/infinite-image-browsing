@@ -79,6 +79,48 @@ export const quoteGenInfoValue = (v: any) => {
   return /[,:\n]/.test(text) ? JSON.stringify(text) : text
 }
 
+// the hash values a "Lora hashes" row lists, e.g. "a: 111, b: 222" → Set {"111", "222"}; matched by value so the
+// name format (and any colon in it) does not matter
+const loraHashValues = (row: unknown): Set<string> => {
+  const values = new Set<string>()
+  if (typeof row !== 'string') return values
+  for (const part of row.split(',')) {
+    const hash = part.slice(part.lastIndexOf(':') + 1).trim()
+    if (hash) values.add(hash)
+  }
+  return values
+}
+
+// for display: leave out what the other rows already say.
+// The model hash and the lora hashes have rows of their own ("Model hash", "Lora hashes"), so they leave the
+// Hashes objects (written "Hashes" and computed "hashes"); an object left empty disappears, and a hash that no
+// row covers stays. The computed "resources" only restate the model row, the Lora hashes row and <lora:> tags.
+export function withoutDerivedDuplicates<T extends Record<string, any>>(meta: T): T {
+  const out: Record<string, any> = {}
+  for (const [key, value] of Object.entries(meta)) {
+    out[key] = value
+  }
+  delete out.resources
+  const modelHash = out['Model hash']
+  const listedLoraHashes = loraHashValues(out['Lora hashes'])
+  for (const key of ['Hashes', 'hashes']) {
+    const hashes = out[key]
+    if (hashes === null || typeof hashes !== 'object' || Array.isArray(hashes)) continue
+    const rest: Record<string, any> = {}
+    let removed = false
+    for (const [k, v] of Object.entries(hashes)) {
+      if (k === 'model' && modelHash !== undefined && String(v) === String(modelHash)) { removed = true; continue }
+      if (k.startsWith('LORA:') && listedLoraHashes.has(String(v))) { removed = true; continue }
+      rest[k] = v
+    }
+    if (removed) {
+      if (Object.keys(rest).length) out[key] = rest
+      else delete out[key]
+    }
+  }
+  return out as T
+}
+
 export function parse(parameters: string): ImageMeta {
   const metadata: ImageMeta = {};
   if (!parameters) return metadata;

@@ -15,7 +15,7 @@ function load() {
   return exports
 }
 
-const { parse, formatGenInfoValue, quoteGenInfoValue } = load()
+const { parse, formatGenInfoValue, quoteGenInfoValue, withoutDerivedDuplicates } = load()
 // values from the vm context have another prototype, compare as plain JSON
 const norm = (x) => x && JSON.parse(JSON.stringify(x))
 const same = (actual, expected, msg) => strict.deepEqual(norm(actual), norm(expected), msg)
@@ -78,4 +78,55 @@ test('formatGenInfoValue gives compact JSON for objects and text for the rest', 
   strict.equal(formatGenInfoValue([1, 2]), '[1,2]')
   strict.equal(formatGenInfoValue('text'), 'text')
   strict.equal(formatGenInfoValue(123), '123')
+})
+
+test('the display drops the model hash from both Hashes objects', () => {
+  const info = 'Steps: 30, Model hash: 0123456789, Model: example-model, Hashes: "{\\"model\\":\\"0123456789\\"}", Seed: 1\nprompt\nNegative prompt: none'
+  const parsed = parse(info)
+  same(parsed['Hashes'], { model: '0123456789' })
+  same(parsed.hashes, { model: '0123456789' })
+  const shown = withoutDerivedDuplicates(parsed)
+  strict.equal('Hashes' in shown, false)
+  strict.equal('hashes' in shown, false)
+  strict.equal(shown['Model hash'], '0123456789')
+  // the parsed result itself stays as it is for editor and diff
+  same(parsed['Hashes'], { model: '0123456789' })
+})
+
+test('the display keeps other hashes and a model hash that differs', () => {
+  const kept = withoutDerivedDuplicates({ 'Model hash': '0123456789', Hashes: { model: '0123456789', 'LORA:example': 'abcdef0123' }, hashes: { model: '0123456789' } })
+  same(kept, { 'Model hash': '0123456789', Hashes: { 'LORA:example': 'abcdef0123' } })
+  const other = { 'Model hash': '0123456789', Hashes: { model: 'ffffffffff' } }
+  same(withoutDerivedDuplicates(other), other)
+  const noRow = { Hashes: { model: '0123456789' } }
+  same(withoutDerivedDuplicates(noRow), noRow)
+})
+
+test('the display drops the lora hashes the Lora hashes row already lists', () => {
+  const info = 'Steps: 30, Model hash: 0123456789, Model: example-model, Hashes: "{\\"model\\":\\"0123456789\\",\\"LORA:example-lora\\":\\"abcdef0123\\"}", Lora hashes: "example-lora: abcdef0123", Seed: 1\nprompt\nNegative prompt: none'
+  const parsed = parse(info)
+  same(parsed['Hashes'], { model: '0123456789', 'LORA:example-lora': 'abcdef0123' })
+  const shown = withoutDerivedDuplicates(parsed)
+  strict.equal('Hashes' in shown, false)  // model and the listed lora both have rows → the object empties and goes
+  strict.equal('hashes' in shown, false)
+  strict.equal(shown['Model hash'], '0123456789')
+  strict.equal(shown['Lora hashes'], 'example-lora: abcdef0123')
+  same(parsed['Hashes'], { model: '0123456789', 'LORA:example-lora': 'abcdef0123' })  // parse() itself unchanged
+})
+
+test('the display keeps a lora hash no row lists', () => {
+  const kept = withoutDerivedDuplicates({
+    'Model hash': '0123456789', 'Lora hashes': 'example-lora: aaaa',
+    Hashes: { model: '0123456789', 'LORA:example-lora': 'aaaa', 'LORA:other': 'bbbb' },
+  })
+  same(kept, { 'Model hash': '0123456789', 'Lora hashes': 'example-lora: aaaa', Hashes: { 'LORA:other': 'bbbb' } })
+})
+
+test('the display drops the computed resources', () => {
+  const parsed = parse('Steps: 30, Model hash: 0123456789, Model: example-model, Lora hashes: "example-lora: 0123456789ab"\na prompt <lora:example-lora:1>\nNegative prompt: none')
+  strict.equal(parsed.resources.length, 2)
+  const shown = withoutDerivedDuplicates(parsed)
+  strict.equal('resources' in shown, false)
+  strict.equal(shown['Lora hashes'], 'example-lora: 0123456789ab')
+  strict.equal(parsed.resources.length, 2)
 })
