@@ -203,6 +203,97 @@ class SwitchRules(unittest.TestCase):
         g["7"] = node("SomeComparison")
         self.assertEqual(extract(g)["positive"], PEAR)
 
+    def test_math_expression_comparison_selects_the_switch_input(self):
+        cases = (
+            ("a == 1", 1, 30),
+            ("a == 1", 2, 40),
+            ("a != 1", 1, 40),
+            ("a != 1", 2, 30),
+            ("a < 1", 0, 30),
+            ("a < 1", 1, 40),
+            ("a <= 1", 1, 30),
+            ("a <= 1", 2, 40),
+            ("a > 1", 2, 30),
+            ("a > 1", 1, 40),
+            ("a >= 1", 1, 30),
+            ("a >= 1", 0, 40),
+            ("1 == a", 1, 30),
+            ("1 == a", 2, 40),
+            ("1 < a", 2, 30),
+            ("1 < a", 1, 40),
+        )
+        for expression, variable, expected in cases:
+            with self.subTest(expression=expression, variable=variable):
+                g = with_pear(basic_graph())
+                g["7"] = node("ComfyMathExpression", expression=expression, **{"values.a": variable})
+                g["6"] = node("ComfySwitchNode", switch=ref(7, 2), on_true=ref(8), on_false=ref(10))
+                g["8"] = node("PrimitiveInt", value=30)
+                g["10"] = node("PrimitiveInt", value=40)
+                g["9"]["inputs"]["steps"] = ref(6)
+                self.assertEqual(extract(g)["steps"], expected)
+
+        # the same through the latent edge
+        for flag, expected in ((1, (640, 960)), (2, (512, 768))):
+            with self.subTest(flag=flag):
+                g = basic_graph()
+                g["8"] = node("EmptyLatentImage", width=640, height=960, batch_size=1)
+                g["7"] = node("ComfyMathExpression", expression="a == 1", **{"values.a": flag})
+                g["6"] = node("ComfySwitchNode", switch=ref(7, 2), on_true=ref(8), on_false=ref(4))
+                g["9"]["inputs"]["latent_image"] = ref(6)
+                info = extract(g)
+                self.assertEqual((info["width"], info["height"]), expected)
+
+    def test_math_expression_variables_resolve_through_the_graph(self):
+        g = with_pear(basic_graph())
+        g["8"] = node("Input Parameters (Image Saver)", **ImageSaverHelpers.PARAMS)
+        g["7"] = node("ComfyMathExpression", expression="a == 1", **{"values.a": ref(8, 5)})
+        g["6"] = node("ComfySwitchNode", switch=ref(7, 2), on_true=ref(10), on_false=ref(11))
+        g["10"] = node("PrimitiveInt", value=30)
+        g["11"] = node("PrimitiveInt", value=40)
+        g["9"]["inputs"]["steps"] = ref(6)
+        self.assertEqual(extract(g)["steps"], 30)  # denoise is 1.0, so the comparison is true
+        # a bool variable counts as a number, as in the node: True == 1
+        g["7"]["inputs"]["values.a"] = True
+        self.assertEqual(extract(g)["steps"], 30)
+
+    def test_math_expression_outputs_float_int_bool(self):
+        # a comparison is always a bool, so the three outputs differ in type, not in value
+        g = basic_graph()
+        g["7"] = node("ComfyMathExpression", expression="a < 1", **{"values.a": 0.5})
+        walker = graphwalk.Walker(g)
+        result = walker.scalar(ref(7, 0), "value")
+        self.assertIsInstance(result, float)
+        self.assertEqual(result, 1.0)
+        result = walker.scalar(ref(7, 1), "value")
+        self.assertIsInstance(result, int)
+        self.assertNotIsInstance(result, bool)
+        self.assertEqual(result, 1)
+        self.assertIs(walker.scalar(ref(7, 2), "value"), True)
+        for slot in (3, 4):
+            with self.subTest(slot=slot):
+                self.assertIsNone(walker.scalar(ref(7, slot), "value"))
+
+    def test_math_expression_with_something_unknown_gives_nothing(self):
+        def graph(expression, **inputs):
+            g = basic_graph()
+            g["12"] = node("SomethingUnknown")
+            g["7"] = node("ComfyMathExpression", expression=expression, **inputs)
+            return g
+
+        unresolvable = graph("a == 1", **{"values.a": ref(12)})
+        self.assertIsNone(graphwalk.Walker(unresolvable).scalar(ref(7, 2), "value"))
+        unknown_var = graph("b == 1", **{"values.a": 1})
+        self.assertIsNone(graphwalk.Walker(unknown_var).scalar(ref(7, 2), "value"))
+        text_value = graph("a == 1", **{"values.a": "not a number"})
+        self.assertIsNone(graphwalk.Walker(text_value).scalar(ref(7, 2), "value"))
+        empty = graph("", **{"values.a": 1})
+        self.assertIsNone(graphwalk.Walker(empty).scalar(ref(7, 2), "value"))
+
+        for expression in ("a + 1", "max(a, b)", "a == 1 == b", "(a) == 1"):
+            with self.subTest(expression=expression):
+                g = graph(expression, **{"values.a": 1})
+                self.assertIsNone(graphwalk.Walker(g).scalar(ref(7, 2), "value"))
+
     def test_all_switches_are_in_the_table(self):
         self.assertIn("ComfySwitchNode", graphwalk.SWITCHES)
         self.assertIn("Any Switch (rgthree)", graphwalk.SWITCHES)
@@ -588,6 +679,18 @@ class SizeRules(unittest.TestCase):
                 g = self.cr_graph("direct", **full)
                 g["9"]["inputs"]["latent_image"] = ref(5, slot)
                 self.assertEqual(self.size(g), (None, None))
+
+    def test_a_math_expression_switch_reaches_cr_aspect_ratio(self):
+        # the trigger image, small: CR Aspect Ratio behind a switch behind a math comparison
+        g = basic_graph()
+        g["9"]["inputs"]["latent_image"] = ref(6)
+        g["5"] = node("CR Aspect Ratio", aspect_ratio="SDXL - 3:4 portrait 896x1152",
+                      swap_dimensions="Off", prescale_factor=1.0)
+        g["7"] = node("ComfyMathExpression", expression="a == 1", **{"values.a": ref(8, 5)})
+        g["8"] = node("Input Parameters (Image Saver)", **ImageSaverHelpers.PARAMS)
+        g["6"] = node("ComfySwitchNode", switch=ref(7, 2), on_true=ref(5, 5))
+        info = extract(g)
+        self.assertEqual((info["width"], info["height"]), (896, 1152))
 
     def test_plain_value_node_as_size_source(self):
         g = basic_graph()

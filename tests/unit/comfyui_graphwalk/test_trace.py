@@ -64,6 +64,17 @@ class Trace(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertNotIn("input1 -> #8", text)  # the branch not taken
 
+    def test_math_expression_shows_expression_and_result(self):
+        g = basic_graph(steps=ref(6))
+        g["7"] = node("ComfyMathExpression", expression="a == 1", **{"values.a": 1})
+        g["6"] = node("ComfySwitchNode", switch=ref(7, 2), on_true=ref(8), on_false=ref(10))
+        g["8"] = node("PrimitiveInt", value=30)
+        g["10"] = node("PrimitiveInt", value=40)
+        info, lines = graphwalk.trace_from_prompt(g)
+        text = "\n".join(lines)
+        self.assertEqual(info["steps"], 30)
+        self.assertIn("(evaluated 'a == 1' = True)", text)
+
     def test_dead_end_and_stale_cache_are_visible(self):
         g = basic_graph(sampler_name=ref(6))
         g["5"] = node("SomethingUnknown")

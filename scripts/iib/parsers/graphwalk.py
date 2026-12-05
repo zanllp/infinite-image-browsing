@@ -328,6 +328,15 @@ RESOLUTION_ASPECT_RATIOS = {
 # neither ``custom`` nor carrying a size leaves the size unresolved.
 CR_ASPECT_RATIO = "CR Aspect Ratio"
 
+# ComfyUI's ComfyMathExpression (comfy_extras/nodes_math.py) evaluates an expression and outputs it:
+# output 0 the float, output 1 the int, output 2 the bool. The walker evaluates only a simple
+# comparison (``<operand> <comparison> <operand>`` with a letter variable or a number on each side,
+# variables from the ``values.<name>`` inputs); anything else leaves every slot empty.
+MATH_EXPRESSION = "ComfyMathExpression"
+MATH_EXPRESSION_PATTERN = re.compile(
+    r"^\s*(?P<left>[a-z]|-?(?:\d+(?:\.\d+)?|\.\d+))\s*(?P<op>==|!=|<=|>=|<|>)\s*(?P<right>[a-z]|-?(?:\d+(?:\.\d+)?|\.\d+))\s*$"
+)
+
 # A "W×H" / "WxH" size inside a label, e.g. "Portrait 2:3 · 1152×1728 · 1.9 MP".
 SIZE_IN_LABEL = re.compile(r"(\d+)\s*[×x]\s*(\d+)")
 
@@ -561,6 +570,7 @@ BUILT_IN_CLASSES = frozenset(
         "StringConcatenate",
         RESOLUTION_SELECTOR,
         CR_ASPECT_RATIO,
+        MATH_EXPRESSION,
     }
 )
 
@@ -1382,6 +1392,8 @@ class Walker:
                 return None
             dims = self._cr_aspect_size(hop)
             return None if dims is None else dims[hop.slot]
+        if hop.class_type == MATH_EXPRESSION:
+            return self._math_expression(hop)
         key = self._slot_widget(hop) or (field if field in inputs else None)
         if key is not None:
             val = inputs[key]
@@ -1486,6 +1498,52 @@ class Walker:
             width, height = height, width
         self.log(f"  (calculated from {label!r}, swap {swap}, prescale {factor:g})")
         return int(width * factor), int(height * factor)
+
+    def _math_expression(self, hop: Hop):
+        """
+        Output 0 (float), 1 (int) or 2 (bool) of a ``ComfyMathExpression``: the result of a simple
+        comparison, evaluated as the node does. Variables come from the ``values.<name>`` inputs;
+        anything else — another form of expression, a missing or unresolved or non-numeric variable —
+        leaves every slot empty.
+        """
+        expression = hop.inputs.get("expression")
+        if hop.slot not in (0, 1, 2) or not isinstance(expression, str):
+            return None
+        match = MATH_EXPRESSION_PATTERN.match(expression)
+        if match is None:
+            return None
+        left = self._math_operand(match.group("left"), hop)
+        right = self._math_operand(match.group("right"), hop)
+        if left is None or right is None:
+            return None
+        op = match.group("op")
+        result = {
+            "==": left == right,
+            "!=": left != right,
+            "<": left < right,
+            "<=": left <= right,
+            ">": left > right,
+            ">=": left >= right,
+        }[op]
+        self.log(f"  (evaluated {expression!r} = {result})")
+        if hop.slot == 0:
+            return float(result)
+        if hop.slot == 1:
+            return int(result)
+        return bool(result)
+
+    def _math_operand(self, text, hop):
+        """
+        One operand of a comparison: a letter variable from ``values.<name>``, or a number. A bool
+        counts as a number, as in the node (``True == 1``); anything else is no operand.
+        """
+        if text.isalpha():  # the pattern only ever gives one letter here
+            value = self.scalar(hop.inputs.get(f"values.{text}"), "value", seen=hop.seen)
+            return value if isinstance(value, (int, float)) else None
+        try:
+            return float(text)
+        except ValueError:
+            return None
 
     def _size_of(self, hop: Hop, field: str):
         """
