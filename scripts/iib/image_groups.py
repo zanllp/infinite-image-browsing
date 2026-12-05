@@ -599,7 +599,8 @@ def group_variants(metas: Sequence[Optional[VariantMeta]], kind: str) -> List[Va
 
     seed: same prompt, at least two different seeds (min_seeds filters later); params: same prompt, seed and
     size, at least two different parameter sets. None (no prompt) takes no part, nor does an image without a
-    seed: it is neither one of the seeds nor known to have the same seed (the built-in ComfyUI parser writes none).
+    seed: it is neither one of the seeds nor known to have the same seed (a ComfyUI image
+    has none when the graph walk cannot resolve it or the older code parsed it).
     """
     buckets: Dict[tuple, List[int]] = {}
     for idx, m in enumerate(metas):

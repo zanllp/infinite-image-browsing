@@ -14,6 +14,7 @@ from scripts.iib.tool import (
     read_sd_webui_gen_info_from_image,
     unique_by,
 )
+from scripts.iib.parsers import comfyui_graphwalk
 from scripts.iib.parsers.model import ImageGenerationInfo, ImageGenerationParams
 from scripts.iib.logger import logger
 
@@ -473,6 +474,53 @@ def comfyui_exif_data_to_str(data):
     return res + ", ".join(meta_arr)
 
 
+def _get_comfyui_prompt_dict(img):
+    """The ComfyUI ``prompt`` graph of a PNG, WEBP or JPEG image as a dict, or None."""
+    raw = None
+    if img.format == "PNG":
+        raw = img.info.get('prompt')
+    else:
+        exif = img.info.get("exif")
+        if exif:
+            _, prompt_str = _find_comfyui_exif_tags(exif)
+            if not prompt_str:
+                split = [x.decode("utf-8", errors="ignore") for x in exif.split(b"\x00")]
+                prompt_str = find(split, lambda x: x.lower().startswith("prompt:"))
+            if prompt_str:
+                raw = prompt_str.split(":", 1)[1]
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+
+def _parse_with_graphwalk(img, file_path):
+    """
+    Parse the image by walking its ComfyUI graph (graphwalk.py). Returns None when that
+    is not possible (no known sampler, any error, or IIB_COMFYUI_EXTRACT_ALL_PROMPTS is
+    set): the caller then uses the code below, which reads the sampler's own inputs and guesses
+    the prompt text generically.
+    """
+    if os.getenv("IIB_COMFYUI_EXTRACT_ALL_PROMPTS", "false").lower() == "true":
+        return None
+    try:
+        prompt = _get_comfyui_prompt_dict(img)
+        if not prompt or not isinstance(prompt, dict):
+            return None  # no graph (an A1111 text only, or no usable prompt chunk): nothing to walk
+        result = comfyui_graphwalk.parse(prompt, comfyui_graphwalk.read_resources(img), *img.size)
+        if result is None:
+            logger.info("ComfyUI Graph-Walk: no known sampler in %s, using the built-in parser", file_path)
+        return result
+    except Exception as e:
+        logger.warning(
+            "ComfyUI Graph-Walk: parsing %s failed (%s: %.200s), using the built-in parser",
+            file_path, type(e).__name__, e,
+        )
+        return None
+
+
 class ComfyUIParser:
     def __init__(self):
         pass
@@ -483,6 +531,9 @@ class ComfyUIParser:
         params = None
         if not clz.test(img, file_path):
             raise Exception("The input image does not match the current parser.")
+        result = _parse_with_graphwalk(img, file_path)
+        if result is not None:
+            return result
         width, height = img.size
         try:
             if is_img_created_by_comfyui_with_webui_gen_info(img):

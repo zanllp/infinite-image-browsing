@@ -14,7 +14,7 @@
 | ---------------------- | ---------------- |  ----------- |
 | Stable Diffusion web UI| Supported        |  Built-in    |
 | Stable Diffusion web UI (Stealth)| Supported  ([default: disabled](https://github.com/zanllp/sd-webui-infinite-image-browsing/blob/main/.env.example#L49))      |  Built-in    |
-| ComfyUI                | Partially supported |  Built-in    |
+| ComfyUI                | Supported        |  Built-in    |
 | Fooocus                | Supported        |  Built-in    |
 | NovelAI                | Supported    |  Built-in    |
 | StableSwarmUI          | Supported    |  Built-in    |
@@ -352,7 +352,7 @@ Groups of **seed variants** and **parameter variants**, read from the generation
 
 ### How it Works
 
-- **Prompt**: the positive prompt as raw text without `<lora:…>` tags, the negative prompt, and the LoRAs (name and weight, sorted). Images without a positive prompt or without a parameter line take no part; the view counts them. Images without a seed take no part either (the built-in ComfyUI parser writes none).
+- **Prompt**: the positive prompt as raw text without `<lora:…>` tags, the negative prompt, and the LoRAs (name and weight, sorted). Images without a positive prompt or without a parameter line take no part; the view counts them. Images without a seed take no part either (a ComfyUI image has one only if it could be read from the graph).
 - **Seed variants**: images with the same prompt and at least the minimum number of different seeds.
 - **Parameter variants**: images with the same prompt, seed and size and more than one set of generation parameters: every field of the parameter line except seed, size and source, for example model, sampler, steps, CFG, clip skip, hires fix or ADetailer.
 - **Cost**: the groups are computed once per data state and cached. For 100000 images, reading and grouping takes about one second; a cached request about 0.2 s.
@@ -362,6 +362,12 @@ Groups of **seed variants** and **parameter variants**, read from the generation
 All routes are below `/infinite_image_browsing/db/`.
 
 - **Groups**: `POST image_variants` with `kind` (`seed` or `params`), `min_seeds` (2–100, default 3, seed variants only), `folder_paths`, `multi_folder`, `offset`, and `limit` (at most 1000); each group has `id`, `size`, `variant_count` (seeds or parameter sets), a shortened `prompt`, the first four file infos in `images`, and all paths in `paths`. `no_prompt` counts the images without a positive prompt or parameter line. Continue with `next_offset` while `has_more` is true.
+
+## ComfyUI Graph Walk
+
+ComfyUI images are parsed by following the workflow graph stored in the image, from the node that saved the picture back to the sampler that made it and on to the nodes that supplied each value. Prompts, model, LoRAs, seed, steps, CFG scale, sampler, scheduler, clip skip and image size are read where they come from. A value that cannot be resolved stays empty instead of being guessed; this includes the prompt behind a text node the parser does not know. Images without a sampler it knows, and images it fails on, are parsed by the code that was used before. Nodes of your own can be added with a JSON rules file named by `IIB_COMFYUI_PARSER_RULES`. Images that are already indexed keep the metadata they were indexed with.
+
+See [ComfyUI Graph Walk](docs/comfyui-graph-walk.md) for how the walk works, what it leaves empty, and how to add nodes and debug a graph.
 
 ## Natural Language Categorization & Search (Experimental)
 
