@@ -23,6 +23,10 @@ const same = (actual, expected, msg) => strict.deepEqual(norm(actual), norm(expe
 const HASHES = 'Hashes: "{\\"model\\":\\"0123456789\\",\\"vae\\":\\"abcdef0123\\"}"'
 const RESOURCES = 'Civitai resources: "[{\\"type\\":\\"checkpoint\\",\\"name\\":\\"example-model\\"},{\\"type\\":\\"lora\\",\\"name\\":\\"example-lora\\",\\"weight\\":0.8}]"'
 const FREEU_STAGES = 'FreeU Stages: "[{\\"backbone_factor\\": 1.2, \\"skip_factor\\": 0.9}, {\\"backbone_factor\\": 1.4, \\"skip_factor\\": 0.2}]"'
+// the two forms of the Civitai resources of an image saver: the older one has versionName and no type, the
+// newer one modelVersionName, modelVersionId and type
+const CIVITAI_OLD = 'Civitai resources: "[{\\"modelName\\":\\"Example Model\\",\\"versionName\\":\\"v2\\",\\"air\\":\\"urn:air:sdxl:checkpoint:civitai:100@111\\"}]"'
+const CIVITAI_NEW = 'Civitai resources: "[{\\"modelName\\":\\"Example Lora\\",\\"modelVersionName\\":\\"v3\\",\\"modelVersionId\\":222,\\"type\\":\\"lora\\",\\"weight\\":0.8,\\"air\\":\\"urn:air:sdxl:lora:civitai:200@222\\"},{\\"modelName\\":\\"Example Checkpoint\\",\\"modelVersionName\\":\\"v1\\",\\"modelVersionId\\":111,\\"type\\":\\"checkpoint\\",\\"air\\":\\"urn:air:sdxl:checkpoint:civitai:100@111\\"}]"'
 
 test('quoted JSON objects and lists become structure', () => {
   const parsed = parse(`Steps: 30, ${HASHES}, ${RESOURCES}, ${FREEU_STAGES}\na prompt\nNegative prompt: none`)
@@ -140,4 +144,36 @@ test('the display shows FreeU stages as one row each', () => {
   same(parsed['FreeU Stages'].length, 2)
   const odd = withoutDerivedDuplicates({ 'FreeU Stages': 'text' })
   strict.equal(odd['FreeU Stages'], 'text')
+})
+
+test('the display shows Civitai resources as resource and air rows', () => {
+  const parsed = parse(`Steps: 30, Model: example-model, ${CIVITAI_OLD}, Seed: 1\nprompt\nNegative prompt: none`)
+  same(parsed['Civitai resources'], [{ modelName: 'Example Model', versionName: 'v2', air: 'urn:air:sdxl:checkpoint:civitai:100@111' }])
+  const shown = withoutDerivedDuplicates(parsed)
+  // a single resource gets no number in the row titles
+  strict.deepEqual(Object.keys(shown).filter((k) => k.startsWith('Civitai')), ['Civitai resource', 'Civitai resource AIR'])
+  strict.equal(shown['Civitai resource'], 'Example Model v2')
+  // the air without its urn:air: prefix; the kind (checkpoint) is part of it
+  strict.equal(shown['Civitai resource AIR'], 'sdxl:checkpoint:civitai:100@111')
+  // the parsed result itself stays as it is for editor and diff
+  same(parsed['Civitai resources'], [{ modelName: 'Example Model', versionName: 'v2', air: 'urn:air:sdxl:checkpoint:civitai:100@111' }])
+})
+
+test('the Civitai rows show name and version but not the weight or the version id, numbered per resource', () => {
+  const parsed = parse(`Steps: 30, ${CIVITAI_NEW}, Seed: 1\nprompt\nNegative prompt: none`)
+  const shown = withoutDerivedDuplicates(parsed)
+  // more than one resource: the rows are numbered
+  strict.deepEqual(Object.keys(shown).filter((k) => k.startsWith('Civitai')),
+    ['Civitai resource 1', 'Civitai resource 1 AIR', 'Civitai resource 2', 'Civitai resource 2 AIR'])
+  strict.equal(shown['Civitai resource 1'], 'Example Lora v3')
+  strict.equal(shown['Civitai resource 1 AIR'], 'sdxl:lora:civitai:200@222')
+  strict.equal(shown['Civitai resource 2'], 'Example Checkpoint v1')
+  strict.equal(shown['Civitai resource 2 AIR'], 'sdxl:checkpoint:civitai:100@111')
+  const odd = withoutDerivedDuplicates({ 'Civitai resources': 'text' })
+  strict.equal(odd['Civitai resources'], 'text')
+  const plain = withoutDerivedDuplicates({ 'Civitai resources': ['a', 'b'] })
+  same(plain['Civitai resources'], ['a', 'b'])
+  const noAir = withoutDerivedDuplicates({ 'Civitai resources': [{ modelName: 'Example Model', versionName: 'v2' }] })
+  strict.deepEqual(Object.keys(noAir).filter((k) => k.startsWith('Civitai')), ['Civitai resource'])
+  strict.equal(noAir['Civitai resource'], 'Example Model v2')
 })
