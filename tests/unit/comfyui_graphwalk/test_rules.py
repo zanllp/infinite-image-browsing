@@ -485,6 +485,102 @@ class SizeRules(unittest.TestCase):
         g["9"]["inputs"]["steps"] = ref(5, 0)
         self.assertEqual(extract(g)["steps"], 1256)  # what the graph says: output 0 is the width
 
+    def cr_graph(self, mode, **widgets):
+        g = basic_graph()
+        if mode == "direct":
+            g["9"]["inputs"]["latent_image"] = ref(5, 5)  # the empty latent, straight to the sampler
+        else:
+            g["4"]["inputs"]["width"] = ref(5, 0)
+            g["4"]["inputs"]["height"] = ref(5, 1)
+        g["5"] = node("CR Aspect Ratio", **widgets)
+        return g
+
+    def check_cr(self, widgets, expected, wired=None):
+        # both ways the node can be connected give the same size
+        for mode in ("direct", "wired"):
+            with self.subTest(mode=mode):
+                g = self.cr_graph(mode, **widgets)
+                if wired is not None:
+                    wired(g)
+                self.assertEqual(self.size(g), expected)
+
+    def test_cr_aspect_ratio_takes_the_size_of_its_label(self):
+        # the widgets say 832x1248, the label says 896x1152: the label is what the node renders
+        self.check_cr(
+            dict(aspect_ratio="SDXL - 3:4 portrait 896x1152", swap_dimensions="Off", prescale_factor=1.0,
+                 width=832, height=1248),
+            (896, 1152),
+        )
+
+    def test_cr_aspect_ratio_custom_takes_the_widgets(self):
+        # only ``custom`` reads the widgets, written or wired
+        self.check_cr(
+            dict(aspect_ratio="custom", swap_dimensions="Off", prescale_factor=1.0, width=832, height=1248),
+            (832, 1248),
+        )
+
+        def wire(g):
+            g["5"]["inputs"]["width"] = ref(6)
+            g["6"] = node("PrimitiveInt", value=832)
+
+        self.check_cr(
+            dict(aspect_ratio="custom", swap_dimensions="Off", prescale_factor=1.0, width=999, height=1248),
+            (832, 1248),
+            wire,
+        )
+
+    def test_cr_aspect_ratio_preset_ignores_wired_widgets(self):
+        def wire(g):
+            g["5"]["inputs"]["width"] = ref(6)
+            g["5"]["inputs"]["height"] = ref(7)
+            g["6"] = node("PrimitiveInt", value=999)
+            g["7"] = node("PrimitiveInt", value=999)
+
+        self.check_cr(
+            dict(aspect_ratio="SDXL - 3:4 portrait 896x1152", swap_dimensions="Off", prescale_factor=1.0,
+                 width=100, height=100),
+            (896, 1152),
+            wire,
+        )
+
+    def test_cr_aspect_ratio_swaps_and_prescales_as_the_node_does(self):
+        # 1152x896, swap -> 896x1152, then x 1.3 with int: 1164x1497, where rounding would give 1165x1498
+        self.check_cr(
+            dict(aspect_ratio="SDXL - 4:3 landscape 1152x896", swap_dimensions="On", prescale_factor=1.3),
+            (1164, 1497),
+        )
+
+    def test_cr_aspect_ratio_with_something_unknown_gives_no_size(self):
+        full = dict(aspect_ratio="SDXL - 3:4 portrait 896x1152", swap_dimensions="Off", prescale_factor=1.0)
+        for change in (
+            {"aspect_ratio": "SDXL - 3:4 portrait"},  # a label without a size at its end
+            {"aspect_ratio": "something without a size"},
+            {"aspect_ratio": ref(6)},  # nothing resolves there
+            {"swap_dimensions": "Maybe"},
+            {"swap_dimensions": ref(6)},
+            {"prescale_factor": 0},
+            {"prescale_factor": True},
+            {"prescale_factor": -1.0},
+            {"prescale_factor": "1.0"},
+        ):
+            with self.subTest(change=change):
+                self.check_cr({**full, **change}, (None, None))
+        # a missing factor: nothing is guessed
+        self.check_cr({key: val for key, val in full.items() if key != "prescale_factor"}, (None, None))
+
+    def test_cr_aspect_ratio_other_outputs_give_no_size(self):
+        # with widgets, the node would otherwise read as a size source (``_is_size_source``)
+        full = dict(aspect_ratio="SDXL - 3:4 portrait 896x1152", swap_dimensions="Off", prescale_factor=1.0,
+                    width=100, height=100)
+        for slot in (2, 3, 4, 6):
+            with self.subTest(slot=slot):
+                g = self.cr_graph("wired", **full)
+                g["4"]["inputs"]["width"] = ref(5, slot)
+                self.assertEqual(self.size(g), (None, 1152))  # the height still comes from slot 1
+                g = self.cr_graph("direct", **full)
+                g["9"]["inputs"]["latent_image"] = ref(5, slot)
+                self.assertEqual(self.size(g), (None, None))
+
     def test_plain_value_node_as_size_source(self):
         g = basic_graph()
         g["4"]["inputs"]["width"] = ref(5)

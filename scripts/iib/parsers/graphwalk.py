@@ -320,6 +320,14 @@ RESOLUTION_ASPECT_RATIOS = {
     "21:9 (Ultrawide)": (21, 9),
 }
 
+# Comfyroll's "CR Aspect Ratio" (nodes/nodes_aspect_ratio.py) has no width and height of its own: it
+# calculates them, output 0 and 1, from ``aspect_ratio``. The ``custom`` label takes the ``width`` and
+# ``height`` widgets, any other label carries a size at its end ("SDXL - 3:4 portrait 896x1152");
+# ``swap_dimensions`` then swaps the sides and ``prescale_factor`` scales them with ``int``. Output 5
+# is an empty latent. The walker does the same sum (``Walker._cr_aspect_size``); a label that is
+# neither ``custom`` nor carrying a size leaves the size unresolved.
+CR_ASPECT_RATIO = "CR Aspect Ratio"
+
 # A "W×H" / "WxH" size inside a label, e.g. "Portrait 2:3 · 1152×1728 · 1.9 MP".
 SIZE_IN_LABEL = re.compile(r"(\d+)\s*[×x]\s*(\d+)")
 
@@ -552,6 +560,7 @@ BUILT_IN_CLASSES = frozenset(
         "StringFunction",
         "StringConcatenate",
         RESOLUTION_SELECTOR,
+        CR_ASPECT_RATIO,
     }
 )
 
@@ -1003,12 +1012,19 @@ def _flag(val):
 
 
 def _is_empty_latent(class_type: str, rules: Rules) -> bool:
-    """An empty-latent node: where a generation starts (by table, or named ``Empty…Latent…``)."""
-    return class_type in rules.latent_size_classes or (class_type.startswith("Empty") and "Latent" in class_type)
+    """An empty-latent node: where a generation starts (``CR Aspect Ratio``, by table, or named ``Empty…Latent…``)."""
+    return (
+        class_type == CR_ASPECT_RATIO
+        or class_type in rules.latent_size_classes
+        or (class_type.startswith("Empty") and "Latent" in class_type)
+    )
 
 
 def _is_size_source(class_type: str, inputs: dict, rules: Rules) -> bool:
     """An empty-latent node whose ``width`` / ``height`` are the image size."""
+    if class_type == CR_ASPECT_RATIO:
+        # its ``width`` / ``height`` are widgets of its own calculation, not the image size
+        return False
     return class_type in rules.latent_size_classes or (
         _is_empty_latent(class_type, rules) and "width" in inputs and "height" in inputs
     )
@@ -1233,6 +1249,8 @@ class Walker:
         if signal == LORA_STACK:
             return self._edges(hop, "lora_stack") if hop.class_type == LM_STACKER else None
         if signal in (TEXT, SCALAR):
+            if hop.class_type == CR_ASPECT_RATIO:
+                return None  # its outputs are calculated, not passed on
             if hop.class_type in self.rules.value_passthrough:
                 return self._edges(hop, self.rules.value_passthrough[hop.class_type])
             widget = self._slot_widget(hop)
@@ -1359,6 +1377,11 @@ class Walker:
         inputs = hop.inputs
         if hop.class_type == RESOLUTION_SELECTOR:
             return self._resolution_of(hop)
+        if hop.class_type == CR_ASPECT_RATIO:
+            if hop.slot not in (0, 1):
+                return None
+            dims = self._cr_aspect_size(hop)
+            return None if dims is None else dims[hop.slot]
         key = self._slot_widget(hop) or (field if field in inputs else None)
         if key is not None:
             val = inputs[key]
@@ -1423,6 +1446,42 @@ class Walker:
         scale = math.sqrt(megapixels * 1024 * 1024 / (ratio[0] * ratio[1]))
         self.log(f"  (calculated from {ratio[0]}:{ratio[1]}, {megapixels:g} MP, multiple {multiple})")
         return round(ratio[hop.slot] * scale / multiple) * multiple
+
+    def _cr_aspect_size(self, hop: Hop):
+        """
+        Width and height of a ``CR Aspect Ratio`` node, calculated as the node does: ``custom`` takes
+        the ``width`` and ``height`` widgets (wired or literal), any other label carries a size at
+        its end; then ``swap_dimensions`` swaps the sides and ``prescale_factor`` scales each side
+        with ``int``. None when the label is neither ``custom`` nor carrying a size, when
+        ``swap_dimensions`` is not ``On``/``Off``, when ``prescale_factor`` is not a number above 0
+        (a bool does not count), or when an input does not resolve. Unlike the node, an unknown
+        label without a size does not fall back to the widgets: nothing is guessed.
+        """
+        number = (int, float)
+        label = self.scalar(hop.inputs.get("aspect_ratio"), "aspect_ratio", seen=hop.seen)
+        swap = self.scalar(hop.inputs.get("swap_dimensions"), "swap_dimensions", seen=hop.seen)
+        factor = self.scalar(hop.inputs.get("prescale_factor"), "prescale_factor", seen=hop.seen)
+        if not isinstance(label, str) or swap not in ("On", "Off"):
+            return None
+        if isinstance(factor, bool) or not isinstance(factor, number) or not factor > 0:
+            return None
+        if label == "custom":
+            width = self.scalar(hop.inputs.get("width"), "width", seen=hop.seen)
+            height = self.scalar(hop.inputs.get("height"), "height", seen=hop.seen)
+            if (
+                isinstance(width, bool) or not isinstance(width, number)
+                or isinstance(height, bool) or not isinstance(height, number)
+            ):
+                return None
+        else:
+            match = SIZE_IN_LABEL.search(label)
+            if match is None:
+                return None
+            width, height = int(match.group(1)), int(match.group(2))
+        if swap == "On":
+            width, height = height, width
+        self.log(f"  (calculated from {label!r}, swap {swap}, prescale {factor:g})")
+        return int(width * factor), int(height * factor)
 
     def _size_of(self, hop: Hop, field: str):
         """
@@ -1789,7 +1848,13 @@ class Walker:
     def latent_size(self, ref):
         """(width, height) if the latent originates from an empty-latent node, otherwise (None, None)."""
         hop = self.follow(ref, LATENT)
-        if hop is None or not _is_size_source(hop.class_type, hop.inputs, self.rules):
+        if hop is None:
+            return None, None
+        if hop.class_type == CR_ASPECT_RATIO and hop.slot == 5:
+            # output 5 is the empty latent; outputs 0 and 1 are wired into a size picker, see ``_scalar_of``
+            size = self._cr_aspect_size(hop)
+            return (None, None) if size is None else size
+        if not _is_size_source(hop.class_type, hop.inputs, self.rules):
             return None, None
         width = self.scalar(hop.inputs.get("width"), "width", size=True, seen=hop.seen)
         height = self.scalar(hop.inputs.get("height"), "height", size=True, seen=hop.seen)
