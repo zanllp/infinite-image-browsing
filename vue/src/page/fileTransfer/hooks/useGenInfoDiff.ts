@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { global, useHookShareState } from '.'
 import { getImageGenerationInfoBatch } from '@/api'
 import { FileNodeInfo, GenDiffInfo } from '@/api/files'
-import { parse } from '@/util/stable-diffusion-image-metadata'
+import { parse, formatGenInfoValue } from '@/util/stable-diffusion-image-metadata'
 import { delay } from 'vue3-ts-util'
 import { isImageFile } from '@/util'
 const geninfocache = new Map<string, string>()
@@ -88,7 +88,7 @@ export const useGenInfoDiff = () => {
         continue
       }
       //content test
-      if (gen_a[k] != gen_b[k]) {
+      if (formatGenInfoValue(gen_a[k]) != formatGenInfoValue(gen_b[k])) {
         if (k.includes('rompt') && gen_a[k] != '' && gen_b[k] != '') {
           //prompt values are comma separated, handle them differently
           const tokenize_a = gen_a[k].split(',')

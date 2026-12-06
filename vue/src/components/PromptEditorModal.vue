@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { t } from '@/i18n'
 import { updateExif, getImageGenerationInfo } from '@/api'
-import { parse } from '@/util/stable-diffusion-image-metadata'
+import { parse, quoteGenInfoValue } from '@/util/stable-diffusion-image-metadata'
 import { globalEvents, useGlobalEventListen } from '@/util'
 import type { FileNodeInfo } from '@/api/files'
 import KvPairEditor from './KvPairEditor.vue'
@@ -52,7 +52,7 @@ const parsePrompt = (promptStr: string) => {
       !computedFields.includes(key) &&
       key !== 'extraJsonMetaInfo'
     )
-    .map(([key, value]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${value}`)
+    .map(([key, value]) => `${key.charAt(0).toUpperCase() + key.slice(1)}: ${quoteGenInfoValue(value)}`)
     .join('\n')
 
   // 解析 extraJsonMetaInfo 为 KV 对
