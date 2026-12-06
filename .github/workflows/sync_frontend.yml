@@ -7,18 +7,27 @@ on:
       - 'vue/**'
       - 'javascript/index.js'
       - '.github/workflows/sync_frontend.yml'
+      - '.github/scripts/merge-frontend-build.sh'
   workflow_dispatch:
+
+concurrency:
+  group: sync-frontend-main
+  cancel-in-progress: false
 
 jobs:
   sync:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: iib-frontend-publisher
     permissions:
-      contents: write
-      pull-requests: write
-    concurrency:
-      group: sync-frontend-main
-      cancel-in-progress: false
+      contents: read
+    outputs:
+      base: ${{ steps.build.outputs.base }}
+      tree: ${{ steps.build.outputs.tree }}
+      pr: ${{ steps.pr.outputs.pull-request-number }}
+      head: ${{ steps.pr.outputs.pull-request-head-sha }}
+      operation: ${{ steps.pr.outputs.pull-request-operation }}
+      app: ${{ steps.token.outputs.app-slug }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,22 +40,63 @@ jobs:
           node-version: 20
 
       - name: Build frontend
+        id: build
         working-directory: vue
         run: |
           yarn install --frozen-lockfile
           yarn build
+          test -s dist/index.html
+          test -s ../javascript/index.js
+          # Record the complete tree with only the two allowed output paths replaced.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/bundle-index"
+          git read-tree HEAD
+          git add -A -- dist ../javascript/index.js
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+
+      - name: Get publisher token for this repository
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.IIB_FRONTEND_APP_CLIENT_ID }}
+          private-key: ${{ secrets.IIB_FRONTEND_APP_PRIVATE_KEY }}
 
       - name: Create or update the build PR
+        id: pr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
-          branch: automation/frontend-build
+          token: ${{ steps.token.outputs.token }}
+          branch: automation/frontend-bundle
           base: main
           delete-branch: true
           add-paths: |
             vue/dist
             javascript/index.js
-          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          sign-commits: true
           commit-message: 'chore: rebuild frontend'
           title: 'chore: rebuild frontend'
           body: 'Updates the bundled frontend for WebUI and standalone installations.'
-          draft: true
+
+  verify-and-merge:
+    needs: sync
+    if: needs.sync.outputs.pr != '' && needs.sync.outputs.operation != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The reviewer only executes code from main, never from the PR.
+          ref: ${{ needs.sync.outputs.base }}
+          persist-credentials: false
+      - name: Verify bundle and PR checks, then squash merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.sync.outputs.pr }}
+          HEAD_SHA: ${{ needs.sync.outputs.head }}
+          EXPECTED_TREE: ${{ needs.sync.outputs.tree }}
+          PUBLISHER: ${{ needs.sync.outputs.app }}[bot]
+        run: bash .github/scripts/merge-frontend-build.sh
