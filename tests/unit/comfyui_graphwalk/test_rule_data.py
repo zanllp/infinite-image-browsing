@@ -431,7 +431,7 @@ class OneMeaningPerClass(unittest.TestCase):
             found |= set(re.findall(r'"([^"]+)"', group))
         self.assertTrue(found, "the pattern finds nothing")
         self.assertEqual(found - graphwalk.BUILT_IN_CLASSES, set())
-        for constant in ("LM_LOADER", "LM_TEXT_LOADER", "LM_STACKER", "RESOLUTION_SELECTOR", "CR_ASPECT_RATIO"):
+        for constant in ("LM_LOADER", "LM_TEXT_LOADER", "LM_STACKER", "RESOLUTION_SELECTOR", "CR_ASPECT_RATIO", "MATH_EXPRESSION"):
             self.assertIn(getattr(graphwalk, constant), graphwalk.BUILT_IN_CLASSES)
 
     def test_rules_with_nodes_of_your_own_load(self):

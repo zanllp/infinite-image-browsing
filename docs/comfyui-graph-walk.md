@@ -31,6 +31,8 @@ From the sampler, each value is followed back through the nodes that merely pass
 - clip skip (from the `CLIPSetLastLayer` on the clip path of the positive prompt)
 - image size (see [Image size](#image-size))
 
+A switch flag is read from a `ComfyMathExpression` node when its expression is a simple comparison (an operand — a letter variable, taken from the node's `values.<name>` inputs, or a number — then `==`, `!=`, `<`, `<=`, `>` or `>=`, then another operand); anything else leaves the flag empty.
+
 IIB does not write hires fields. A value that cannot be resolved stays empty instead of being guessed: a node the walker has no rule for ends the path, and the value stays empty rather than being taken from a neighbouring widget (see [Unknown text nodes](#unknown-text-nodes)). A field that fails to resolve costs only itself; the other fields are still read.
 
 The graph is read from the `prompt` data of PNG, WEBP and JPEG images.
@@ -203,7 +205,7 @@ What each table means, the built-in entries, and the exact form of the entries (
 
 ### What is checked
 
-The file only adds classes. A class that a built-in rule already reads differently is an error, and so is a class the code of the walker treats by name (`Reroute`, the LoRA loaders, `ResolutionSelector`, `CR Aspect Ratio`, and others); the same entry that already exists is fine. Further errors are an unknown table name (a typo such as `text_passtrough`; the message suggests the closest name), a wrong form of an entry, a key that appears twice in one object, and a file that is not valid JSON or UTF-8.
+The file only adds classes. A class that a built-in rule already reads differently is an error, and so is a class the code of the walker treats by name (`Reroute`, the LoRA loaders, `ResolutionSelector`, `CR Aspect Ratio`, `ComfyMathExpression`, and others); the same entry that already exists is fine. Further errors are an unknown table name (a typo such as `text_passtrough`; the message suggests the closest name), a wrong form of an entry, a key that appears twice in one object, and a file that is not valid JSON or UTF-8.
 
 The file is checked as a whole. If it cannot be read or has any wrong entry, none of it applies: the built-in classes are used, and the log shows a warning that lists the problems (the first ten, each cut short). The warning is also written if the variable names a file that does not exist. Loading the rules never keeps an image from being parsed.
 
