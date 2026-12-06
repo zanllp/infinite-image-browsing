@@ -39,7 +39,7 @@ IIB 通过图片中保存的工作流图来解析 ComfyUI 图片：从保存图�
 
 如果从输出回溯到潜空间的路径上有多个采样器，则读取生成最终保存图片的那个，具体取哪一遍采样取决于回溯路径的终点：
 
-- **第一遍采样从遍历器认识的空潜空间开始**（`EmptyLatentImage` 和其他空潜空间节点）：所有内容取自这一遍，与 A1111 对高清修复的写法一致。
+- **第一遍采样从遍历器认识的空潜空间开始**（`EmptyLatentImage`、其他空潜空间节点和带 `empty_latent` 输出的 `CR Aspect Ratio`）：所有内容取自这一遍，与 A1111 对高清修复的写法一致。
 - **否则**（图生图，或遍历器不认识的起点）：提示词、模型和 LoRA 取自最靠近输出的采样器，只有种子、步数、CFG、采样器和调度器取自第一遍采样，即路径起点处的采样器。
 
 反演从不算第一遍采样：`BNK_Unsampler` 这类采样器，或 sigmas 经过 `FlipSigmas` 节点的自定义采样器，会把图片还原为噪声。查找第一遍采样时在此停止，改取它之后的采样器。
@@ -51,6 +51,8 @@ IIB 通过图片中保存的工作流图来解析 ComfyUI 图片：从保存图�
 宽和高也可以来自接在空潜空间节点上的尺寸选择器：遍历器取其字符串控件中的第一个 `W×H`（预设标签，如 `Portrait 2:3 · 1152×1728 · 1.9 MP`），否则取名称包含 `width` 或 `height` 的控件（`custom_width`、`custom_height`）。
 
 ComfyUI 的 `ResolutionSelector` 节点没有宽和高控件，而是自行计算。遍历器根据节点的输入做同样的计算：`megapixels` 百万像素（按 1024 × 1024 计）、按 `aspect_ratio` 的宽高比，每条边取整到 `multiple` 的倍数。宽高比标签是 ComfyUI 提供的八个（`1:1 (Square)`、`2:3 (Portrait Photo)`、`3:2 (Photo)`、`3:4 (Portrait Standard)`、`4:3 (Standard)`、`9:16 (Portrait Widescreen)`、`16:9 (Widescreen)`、`21:9 (Ultrawide)`）。如果缺少输入或输入无法解析、标签不在其中，或缺少 `multiple`，尺寸保持为空：2026-06-08 之前的 ComfyUI 没有 `multiple` 输入。
+
+Comfyroll 的 `CR Aspect Ratio` 节点根据 `aspect_ratio` 设置尺寸：`custom` 标签取 `width` 和 `height` 控件（连线或直接填写均可），其他标签则在标签末尾携带尺寸（`SDXL - 3:4 portrait 896x1152`）。随后 `swap_dimensions` 为 `On` 时交换两条边，`prescale_factor` 则按 `int`（截断，不是四舍五入）将每条边乘以该系数；`upscale_factor` 只会被原样传递。该节点可以通过 `empty_latent` 输出（槽位 5）直接接到采样器上，也可以通过 `width`（槽位 0）和 `height`（槽位 1）连接到空潜空间节点的 `width`/`height` 输入；两种连接方式给出同一个尺寸。如果标签既不是 `custom` 也不携带尺寸、`swap_dimensions` 不是 `On` 或 `Off`、`prescale_factor` 不是大于 0 的数字（布尔值不算）或某个输入无法解析，尺寸保持为空：与节点不同，未知且不携带尺寸的标签不会回退到控件。槽位 2 到 4（`upscale_factor`、`prescale_factor`、`batch_size`）和 `show_help` 不携带尺寸。
 
 ## 未知文本节点
 
@@ -201,7 +203,7 @@ docker compose start <service>
 
 ### 检查内容
 
-该文件只能添加类。与内置规则含义不同的类会报错，遍历器代码按名称处理的类（`Reroute`、LoRA 加载器、`ResolutionSelector` 等）也会报错；已经存在的相同条目则没有问题。其他错误包括：未知的表名（拼写错误，如 `text_passtrough`；提示信息会给出最接近的名称）、条目形式错误、同一个对象中同一个键出现两次，以及不是有效 JSON 或 UTF-8 的文件。
+该文件只能添加类。与内置规则含义不同的类会报错，遍历器代码按名称处理的类（`Reroute`、LoRA 加载器、`ResolutionSelector`、`CR Aspect Ratio` 等）也会报错；已经存在的相同条目则没有问题。其他错误包括：未知的表名（拼写错误，如 `text_passtrough`；提示信息会给出最接近的名称）、条目形式错误、同一个对象中同一个键出现两次，以及不是有效 JSON 或 UTF-8 的文件。
 
 文件作为整体检查。如果无法读取或有任何错误条目，则整个文件不生效，使用内置的类，并在日志中给出列出问题的警告（最多前十条，每条截短）。变量指向不存在的文件时同样会给出警告。加载规则不会妨碍图片的解析。
 

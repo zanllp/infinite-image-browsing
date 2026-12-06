@@ -39,7 +39,7 @@ The graph is read from the `prompt` data of PNG, WEBP and JPEG images.
 
 If a graph has several samplers on the way from the output back to the latent, the one that made the saved picture is read, and which pass counts depends on where the way back ends:
 
-- **The first pass starts at an empty latent the walker knows** (`EmptyLatentImage` and the other empty-latent nodes): everything comes from that pass, as A1111 writes it for a hires fix.
+- **The first pass starts at an empty latent the walker knows** (`EmptyLatentImage` and the other empty-latent nodes, and `CR Aspect Ratio` with its `empty_latent` output): everything comes from that pass, as A1111 writes it for a hires fix.
 - **Otherwise** (img2img, or a start the walker does not know): prompts, model and LoRAs come from the sampler nearest the output, and only seed, steps, CFG scale, sampler and scheduler from the first pass, the sampler at the start of the way.
 
 An inversion is never a first pass: a sampler such as `BNK_Unsampler`, or a custom sampler whose sigmas pass through a `FlipSigmas` node, turns a picture back into noise. The search for the first pass stops there and takes the sampler after it.
@@ -51,6 +51,8 @@ The size is the size of the empty latent the sampler starts from (the empty-late
 Width and height can come from a size picker wired to the empty-latent node: the walker takes the first `W×H` in a string widget of the picker (a preset label such as `Portrait 2:3 · 1152×1728 · 1.9 MP`), else the widget whose name contains `width` or `height` (`custom_width`, `custom_height`).
 
 The `ResolutionSelector` node of ComfyUI has no width and height widgets; it calculates them. The walker does the same sum from the node's inputs: the pixels of `megapixels` MP (of 1024 × 1024) in the ratio of `aspect_ratio`, each side rounded to `multiple`. The ratio labels are the eight ComfyUI offers (`1:1 (Square)`, `2:3 (Portrait Photo)`, `3:2 (Photo)`, `3:4 (Portrait Standard)`, `4:3 (Standard)`, `9:16 (Portrait Widescreen)`, `16:9 (Widescreen)`, `21:9 (Ultrawide)`). The size stays empty if an input is missing or does not resolve, if the label is not one of these, or if `multiple` is missing: a ComfyUI from before 2026-06-08 has no `multiple` input.
+
+The `CR Aspect Ratio` node of Comfyroll sets its size from `aspect_ratio`: a `custom` label takes the `width` and `height` widgets (wired or literal), any other label carries a size at its end (`SDXL - 3:4 portrait 896x1152`). Then `swap_dimensions` with `On` swaps the sides, and `prescale_factor` multiplies each side with `int` (truncation, not rounding); `upscale_factor` is only passed on. The node can feed the sampler directly through its `empty_latent` output (slot 5), or act as a size picker, its `width` (slot 0) and `height` (slot 1) wired into an empty-latent node; both connections give the same size. The size stays empty if the label is neither `custom` nor carrying a size, if `swap_dimensions` is not `On` or `Off`, if `prescale_factor` is not a number above 0 (a bool does not count), or if an input does not resolve: unlike the node, an unknown label without a size does not fall back to the widgets. Outputs 2 to 4 (`upscale_factor`, `prescale_factor`, `batch_size`) and `show_help` carry no size.
 
 ## Unknown text nodes
 
@@ -201,7 +203,7 @@ What each table means, the built-in entries, and the exact form of the entries (
 
 ### What is checked
 
-The file only adds classes. A class that a built-in rule already reads differently is an error, and so is a class the code of the walker treats by name (`Reroute`, the LoRA loaders, `ResolutionSelector`, and others); the same entry that already exists is fine. Further errors are an unknown table name (a typo such as `text_passtrough`; the message suggests the closest name), a wrong form of an entry, a key that appears twice in one object, and a file that is not valid JSON or UTF-8.
+The file only adds classes. A class that a built-in rule already reads differently is an error, and so is a class the code of the walker treats by name (`Reroute`, the LoRA loaders, `ResolutionSelector`, `CR Aspect Ratio`, and others); the same entry that already exists is fine. Further errors are an unknown table name (a typo such as `text_passtrough`; the message suggests the closest name), a wrong form of an entry, a key that appears twice in one object, and a file that is not valid JSON or UTF-8.
 
 The file is checked as a whole. If it cannot be read or has any wrong entry, none of it applies: the built-in classes are used, and the log shows a warning that lists the problems (the first ten, each cut short). The warning is also written if the variable names a file that does not exist. Loading the rules never keeps an image from being parsed.
 

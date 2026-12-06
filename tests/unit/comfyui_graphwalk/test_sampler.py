@@ -69,6 +69,15 @@ class OutputSearch(unittest.TestCase):
         self.assertEqual(info["seed"], 1)
         self.assertEqual((info["width"], info["height"]), (None, None))  # a size source needs width and height
 
+    def test_cr_aspect_ratio_starts_the_first_pass(self):
+        g = two_pass_unknown_start()
+        g["4"] = node("CR Aspect Ratio", aspect_ratio="SDXL - 1:1 square 1024x1024", swap_dimensions="Off",
+                     prescale_factor=1.0, width=512, height=512)
+        g["9"]["inputs"]["latent_image"] = ref(4, 5)
+        info = extract(g)
+        self.assertEqual(info["positive"], POSITIVE)  # the first pass, not the sampler nearest the output
+        self.assertEqual((info["seed"], info["width"], info["height"]), (1, 1024, 1024))
+
     def test_refiner_pair_gives_the_base_sampler(self):
         g = basic_graph()
         g["9"] = node("KSamplerAdvanced", model=ref(1), positive=ref(2), negative=ref(3), latent_image=ref(4),
