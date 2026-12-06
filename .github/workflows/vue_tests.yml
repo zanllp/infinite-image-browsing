@@ -36,3 +36,9 @@ jobs:
         if: github.event_name == 'pull_request'
         run: yarn build
         working-directory: vue
+
+      - name: Check published files match a clean rebuild
+        if: github.event_name == 'pull_request' && github.head_ref == 'automation/frontend-bundle' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          git add -A -- vue/dist javascript/index.js
+          git diff --cached --exit-code --stat
