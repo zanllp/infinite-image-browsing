@@ -103,6 +103,23 @@ class SaverText(unittest.TestCase):
         g["8"] = node("StringConcatenate", string_a=ref(6), string_b="on a plate", delimiter=" ")
         self.assertEqual(extract(g)["positive"], f"{APPLE} on a plate")
 
+    def test_a_text_joined_with_an_unresolved_part_is_filled_from_the_save_node(self):
+        g = saver_graph()
+        g["2"] = node("CLIPTextEncode", text=ref(8), clip=ref(1, 1))
+        g["8"] = node("StringConcatenate", string_a=APPLE, string_b=ref(10))
+        g["10"] = node("SomethingUnknown")
+        g["11"] = node("PrimitiveString", value="a yellow banana")
+        g["21"]["inputs"]["positive"] = ref(11)  # neither a part of the join nor the negative text
+        self.assertEqual(extract(g)["positive"], "a yellow banana")  # the join is empty: the saver fills it
+
+    def test_a_save_node_text_through_the_same_join_stays_empty(self):
+        g = saver_graph()
+        g["2"] = node("CLIPTextEncode", text=ref(8), clip=ref(1, 1))
+        g["8"] = node("StringConcatenate", string_a=ref(10), string_b="on a plate", delimiter=" ")
+        g["10"] = node("SomethingUnknown")
+        g["21"]["inputs"]["positive"] = ref(8)  # the save node's text hangs on the same join
+        self.assertEqual(extract(g)["positive"], "")
+
     def test_a_text_that_does_not_resolve_stays_empty(self):
         g = saver_graph(positive=ref(8))
         g["8"] = node("SomethingUnknown")

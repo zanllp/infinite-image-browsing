@@ -56,6 +56,8 @@ ComfyUI 的 `ResolutionSelector` 节点没有宽和高控件，而是自行计�
 
 对于没有规则的节点，遍历器只从其 `value`、`text`、`string`、`populated_text` 或 `trigger_words` 控件读取文本。如果提示词经过把文本放在别处的节点（例如带有 `prompt` 输入的节点 `MyPrompter`），这些图片的提示词为空，而此前的代码会从任意类似文本的控件中猜测。这是有意为之：没有提示词好过错误的提示词。
 
+由多个输入构建文本的节点（`StringConcatenate`、`StringFunction`、`RegexReplace`）只要有一个输入无法解析，就不给出任何文本：半个文本看起来就像完整的文本。提示词保持为空，Image Saver 回退即可填充，见[来自 Image Saver 节点的提示词](#来自-image-saver-节点的提示词)。
+
 为该节点添加规则即可重新读取，见[自定义节点](#自定义节点)：`{"text_passthrough": {"MyPrompter": "prompt"}}`。跟踪输出会显示路径在这类节点处终止（`(end)`），见[用 `--trace` 调试](#用---trace-调试)。
 
 ## 来自 Image Saver 节点的提示词

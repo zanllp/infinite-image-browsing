@@ -344,6 +344,14 @@ class DisplayNodes(unittest.TestCase):
         g["5"] = node("SomethingUnknown")
         self.assertEqual(extract(g)["positive"], "a stale text")
 
+    def test_a_cached_display_text_joins_like_any_text(self):
+        g = basic_graph()
+        g["5"] = node("StringConcatenate", string_a=ref(6), string_b="photo", delimiter=", ")
+        g["6"] = node("easy showAnything", anything=ref(7), text="a cat on a sofa")
+        g["7"] = node("SomethingUnknown")
+        g["2"]["inputs"]["text"] = ref(5)
+        self.assertEqual(extract(g)["positive"], "a cat on a sofa, photo")
+
 
 class SizeRules(unittest.TestCase):
     def picker_graph(self, **widgets):

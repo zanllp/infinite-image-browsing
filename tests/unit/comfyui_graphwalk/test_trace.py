@@ -77,6 +77,14 @@ class Trace(unittest.TestCase):
         _, lines = graphwalk.trace_from_prompt(g)
         self.assertIn("the signal stops here", "\n".join(lines))
 
+    def test_an_unresolved_operand_is_visible(self):
+        g = basic_graph()
+        g["5"] = node("StringConcatenate", string_a="a red apple", string_b=ref(6))
+        g["6"] = node("SomethingUnknown")
+        g["2"]["inputs"]["text"] = ref(5)
+        _, lines = graphwalk.trace_from_prompt(g)
+        self.assertIn("an input does not resolve: no text", "\n".join(lines))
+
     def test_trace_does_not_change_the_result(self):
         g = switch_graph()
         self.assertEqual(graphwalk.trace_from_prompt(g)[0], graphwalk.extract_from_prompt(g))

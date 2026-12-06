@@ -56,6 +56,8 @@ The `ResolutionSelector` node of ComfyUI has no width and height widgets; it cal
 
 For a node it has no rule for, the walker reads text only from its `value`, `text`, `string`, `populated_text` or `trigger_words` widget. If a prompt comes through a node that keeps its text elsewhere, for example a node `MyPrompter` with a `prompt` input, the prompt of those images is empty. The previous code guessed it from any text-like widget. This is intended: no prompt is better than a wrong one.
 
+A node that builds its text from several inputs (`StringConcatenate`, `StringFunction`, `RegexReplace`) gives no text at all as soon as one of its inputs does not resolve: half a text looks like the whole one. The prompt stays empty; the Image Saver fallback can fill it, see [Prompts from an Image Saver node](#prompts-from-an-image-saver-node).
+
 A rule for the node reads it again, see [Nodes of your own](#nodes-of-your-own): `{"text_passthrough": {"MyPrompter": "prompt"}}`. The trace shows where a path ends at a node like this (`(end)`), see [Debugging with `--trace`](#debugging-with---trace).
 
 ## Prompts from an Image Saver node

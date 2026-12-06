@@ -1382,6 +1382,7 @@ class Walker:
 
     def _show_value(self, hop: Hop, signal: str, field: str | None = None, size: bool = False):
         """A display node's value: what its passthrough edge resolves to, else its cached widget."""
+        before = self.gaps
         for key in SHOW_FOLLOW_KEYS:
             edge = hop.inputs.get(key)
             if not _is_ref(edge):
@@ -1396,6 +1397,9 @@ class Walker:
         cached = _show_cache(hop.inputs, signal)
         if cached is not None:
             self.log("  = cached widget")
+            # The cached widget is the value: the gap of the source that did not resolve
+            # does not count, the display node gives its text like any other source.
+            self.gaps = before
         return cached
 
     def _resolution_of(self, hop: Hop):
@@ -1459,6 +1463,24 @@ class Walker:
         with self.nested():
             return self._text_of(hop)
 
+    def _operands(self, hop: Hop, required, optional=()):
+        """
+        The texts of the inputs a node builds its text from, ``required`` first, then
+        ``optional``, in the order given. None, with one trace line, when an input does not
+        resolve: a node that builds its text from several inputs gives no text then, and the
+        gap stays counted. A missing optional input is "" and counts no gap (``text`` on no
+        edge would); a missing required one counts a gap.
+        """
+        before = self.gaps
+        parts = [self.text(hop.inputs.get(key), hop.seen) for key in required]
+        for key in optional:
+            val = hop.inputs.get(key)
+            parts.append(self.text(val, hop.seen) if val is not None else "")
+        if self.gaps != before:
+            self.log("  (an input does not resolve: no text)")
+            return None
+        return tuple(parts)
+
     def _text_of(self, hop: Hop) -> str:
         cls, inputs = hop.class_type, hop.inputs
         scalar = lambda key: self.scalar(inputs.get(key), key, seen=hop.seen)  # noqa: E731
@@ -1485,10 +1507,11 @@ class Walker:
         # RegexReplace: follow the string input, then apply the regex substitution.
         # The pattern, replacement, count and flags may be wired from other nodes.
         if cls == "RegexReplace":
-            text = self.text(inputs.get("string"), hop.seen)
+            operands = self._operands(hop, ("string", "regex_pattern", "replace"))
+            if operands is None:
+                return ""
+            text, pattern, replace = operands
             if text:
-                pattern = self.text(inputs.get("regex_pattern", ""), hop.seen)
-                replace = self.text(inputs.get("replace", ""), hop.seen)
                 try:
                     count = int(scalar("count") or 0)
                 except (TypeError, ValueError):
@@ -1508,14 +1531,14 @@ class Walker:
             return self._string_function(hop)
 
         # StringConcatenate (comfy-core): ``delimiter.join((string_a, string_b))``;
-        # the delimiter widget defaults to "" and empty parts are kept.
+        # the delimiter widget defaults to "" and empty parts are kept. A part that does
+        # not resolve empties the whole text, so the Image Saver fallback can fill it.
         if cls == "StringConcatenate":
-            delimiter = inputs.get("delimiter", "")
-            if _is_ref(delimiter):
-                delimiter = self.text(delimiter, hop.seen)
-            part_a = self.text(inputs.get("string_a"), hop.seen)
-            part_b = self.text(inputs.get("string_b"), hop.seen)
-            return str(delimiter if delimiter is not None else "").join((part_a, part_b))
+            operands = self._operands(hop, ("string_a", "string_b"), ("delimiter",))
+            if operands is None:
+                return ""
+            part_a, part_b, delimiter = operands
+            return delimiter.join((part_a, part_b))
 
         # Nodes that output one of their text inputs unchanged (``rules.text_passthrough``).
         if cls in self.rules.text_passthrough:
@@ -1537,7 +1560,10 @@ class Walker:
         inputs = hop.inputs
         action = inputs.get("action", "append")
         tidy = inputs.get("tidy_tags", "yes") == "yes"
-        text_a, text_b, text_c = (self.text(inputs.get(k), hop.seen) for k in ("text_a", "text_b", "text_c"))
+        operands = self._operands(hop, ("text_a",), ("text_b", "text_c"))
+        if operands is None:
+            return ""
+        text_a, text_b, text_c = operands
         if action == "append":
             out = (", " if tidy else "").join(t for t in (text_a, text_b, text_c) if t)
         elif text_b.startswith("/") and text_b.endswith("/"):
