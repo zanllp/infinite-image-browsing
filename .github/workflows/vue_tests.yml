@@ -25,14 +25,14 @@ jobs:
           node-version: 20
 
       - name: Install frontend dependencies
-        run: corepack yarn install --frozen-lockfile
+        run: yarn install --frozen-lockfile
         working-directory: vue
 
       - name: Run frontend tests
-        run: corepack yarn test
+        run: yarn test
         working-directory: vue
 
       - name: Verify production build
         if: github.event_name == 'pull_request'
-        run: corepack yarn build
+        run: yarn build
         working-directory: vue
