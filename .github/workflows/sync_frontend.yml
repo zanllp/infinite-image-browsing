@@ -1,0 +1,52 @@
+name: Sync frontend build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'vue/**'
+      - 'javascript/index.js'
+      - '.github/workflows/sync_frontend.yml'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    concurrency:
+      group: sync-frontend-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Queued runs and manual retries should build the latest main.
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build frontend
+        working-directory: vue
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+
+      - name: Create or update the build PR
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: automation/frontend-build
+          base: main
+          delete-branch: true
+          add-paths: |
+            vue/dist
+            javascript/index.js
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: 'chore: rebuild frontend'
+          title: 'chore: rebuild frontend'
+          body: 'Updates the bundled frontend for WebUI and standalone installations.'
+          draft: true
