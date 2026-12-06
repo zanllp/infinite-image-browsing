@@ -40,6 +40,16 @@ yarn dev
 yarn build
 ```
 
+Frontend PRs verify the production build in CI; you don't need to commit
+`vue/dist/` or `javascript/index.js`. When frontend changes land on `main`,
+the **Sync frontend build** workflow opens or updates one draft PR with those
+files. Review and merge it to ship the updated UI to users who install from Git.
+If the build is already up to date, there is no PR to merge.
+
+In **Settings > Actions > General > Workflow permissions**, enable **Allow
+GitHub Actions to create and approve pull requests**. The default token permissions
+can stay read-only. To retry a sync, run the workflow on `main`.
+
 ### Lint with [ESLint](https://eslint.org/)
 
 ```sh
