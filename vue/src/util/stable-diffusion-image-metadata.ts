@@ -79,6 +79,74 @@ export const quoteGenInfoValue = (v: any) => {
   return /[,:\n]/.test(text) ? JSON.stringify(text) : text
 }
 
+const isPlainObjectArray = (v: any): v is Record<string, any>[] =>
+  Array.isArray(v) && v.every((x) => x && typeof x === 'object' && !Array.isArray(x))
+
+// a Civitai resource as two rows: `Civitai resource N` names it (name and version), `Civitai resource N AIR`
+// gives the air identifier for tools without its `urn:air:` prefix; the model version id stays out, the air
+// covers it, and the weight stays out because the <lora:> tags of the prompt already show it. The kind
+// (checkpoint, lora, …) is part of the air.
+const civitaiResourceRow = (res: Record<string, any>) => {
+  let row = String(res.modelName ?? '')
+  const version = res.modelVersionName ?? res.versionName
+  if (version) row += (row ? ' ' : '') + String(version)
+  return row
+}
+
+// the hash values a "Lora hashes" row lists, e.g. "a: 111, b: 222" → Set {"111", "222"}; matched by value so the
+// name format (and any colon in it) does not matter
+const loraHashValues = (row: unknown): Set<string> => {
+  const values = new Set<string>()
+  if (typeof row !== 'string') return values
+  for (const part of row.split(',')) {
+    const hash = part.slice(part.lastIndexOf(':') + 1).trim()
+    if (hash) values.add(hash)
+  }
+  return values
+}
+
+// for display: leave out what the other rows already say and show FreeU stages and Civitai resources as rows.
+// The model hash and the lora hashes have rows of their own ("Model hash", "Lora hashes"), so they leave the
+// Hashes objects (written "Hashes" and computed "hashes"); an object left empty disappears, and a hash that no
+// row covers stays. The computed "resources" only restate the model row, the Lora hashes row and <lora:> tags.
+export function withoutDerivedDuplicates<T extends Record<string, any>>(meta: T): T {
+  const out: Record<string, any> = {}
+  for (const [key, value] of Object.entries(meta)) {
+    if (key === 'FreeU Stages' && isPlainObjectArray(value)) {
+      value.forEach((stage, i) => {
+        out[`FreeU Stage ${i + 1}`] = Object.entries(stage).map(([k, v]) => `${k.replace(/_factor$/, '')} ${v}`).join(', ')
+      })
+    } else if (key === 'Civitai resources' && isPlainObjectArray(value)) {
+      const tag = (i: number) => (value.length > 1 ? ` ${i + 1}` : '')
+      value.forEach((res, i) => {
+        out[`Civitai resource${tag(i)}`] = civitaiResourceRow(res)
+        // the air without its urn:air: namespace prefix; the kind (checkpoint, lora, …) is part of it
+        const air = typeof res.air === 'string' ? res.air.replace(/^urn:air:/, '') : ''
+        if (air) out[`Civitai resource${tag(i)} AIR`] = air
+      })
+    } else out[key] = value
+  }
+  delete out.resources
+  const modelHash = out['Model hash']
+  const listedLoraHashes = loraHashValues(out['Lora hashes'])
+  for (const key of ['Hashes', 'hashes']) {
+    const hashes = out[key]
+    if (hashes === null || typeof hashes !== 'object' || Array.isArray(hashes)) continue
+    const rest: Record<string, any> = {}
+    let removed = false
+    for (const [k, v] of Object.entries(hashes)) {
+      if (k === 'model' && modelHash !== undefined && String(v) === String(modelHash)) { removed = true; continue }
+      if (k.startsWith('LORA:') && listedLoraHashes.has(String(v))) { removed = true; continue }
+      rest[k] = v
+    }
+    if (removed) {
+      if (Object.keys(rest).length) out[key] = rest
+      else delete out[key]
+    }
+  }
+  return out as T
+}
+
 export function parse(parameters: string): ImageMeta {
   const metadata: ImageMeta = {};
   if (!parameters) return metadata;

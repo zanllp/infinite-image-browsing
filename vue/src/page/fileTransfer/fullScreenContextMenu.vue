@@ -29,7 +29,7 @@ import { createReactiveQueue, unescapeHtml } from '@/util'
 import ContextMenu from '@/components/ContextMenu.vue'
 import { useWatchDocument } from 'vue3-ts-util'
 import { useTagStore } from '@/store/useTagStore'
-import { parse } from '@/util/stable-diffusion-image-metadata'
+import { parse, withoutDerivedDuplicates } from '@/util/stable-diffusion-image-metadata'
 import { useFullscreenLayout } from '@/util/useFullscreenLayout'
 import { useMouseInElement } from '@vueuse/core'
 import { closeImageFullscreenPreview } from '@/util/imagePreviewOperation'
@@ -74,7 +74,7 @@ const geninfoStructNoPrompts = computed(() => {
   delete p.prompt
   delete p.negativePrompt
   delete p.extraJsonMetaInfo
-  return p
+  return withoutDerivedDuplicates(p)
 })
 
 // extraJsonMetaInfo 是需要额外显示的meta字段，使用原始 imageGenInfo 解析以避免 HTML 转义问题

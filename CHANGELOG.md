@@ -26,8 +26,8 @@ A new view groups images that are the same picture: identical pixels (even with 
 - Groups are shown as tiles with a preview of up to four images; opening a group lists all its members. The list is loaded page by page (`next_offset` and `has_more` tell where to continue), and files that were deleted since the last index are left out of the groups shown.
 - The hash job starts by itself when the view is opened only for libraries of up to 20000 images; for larger ones a button starts it.
 
-### 🐛 Generation info values in quotes are read as structure
-Quoted values that contain JSON (e.g. `Hashes`, `Civitai resources`, `FreeU Stages`) are now read as structured data in the details panel instead of as text with surrounding quotes.
+### 🐛 The detail panel shows generation info more clearly
+Values that used to appear as raw text with quotes and brackets — such as `Hashes`, `Civitai resources` and `FreeU Stages` — are now formatted into readable rows: each FreeU stage on its own row, and Civitai resources with model name and version instead of long technical IDs. Hashes that already have a row of their own ("Model hash", "Lora hashes") are no longer repeated. Editing a value and saving writes it back unchanged.
 
 ## 2026-11-15
 ### macOS desktop preview and release 1.11.0
@@ -1001,8 +1001,8 @@ ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此
 - 分组以卡片形式显示，每组预览最多四张图片，打开分组可查看全部成员。列表分页加载（`next_offset` 和 `has_more` 指明从何处继续），自上次索引以来已删除的文件不会出现在显示的分组中。
 - 仅当图库不超过 20000 张图片时，打开视图会自动启动哈希任务；更大的图库需点击按钮启动。
 
-### 🐛 引号内的生成信息值按结构读取
-包含 JSON 的引号值（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在在详情面板中按结构数据读取，而不是带引号的文本。
+### 🐛 详情面板更清晰地显示生成信息
+以前以带引号和括号的原始文本显示的生成信息（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在格式化为易读的条目：每个 FreeU 阶段单独一行，Civitai 资源显示模型名称和版本，而不再是冗长的技术 ID。已有单独条目的哈希（“Model hash”、“Lora hashes”）不再重复。编辑某个值并保存会原样写回。
 
 ## 2026-11-15
 ### macOS 桌面预览版与 1.11.0 发布准备
