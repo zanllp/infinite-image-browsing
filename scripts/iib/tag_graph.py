@@ -396,16 +396,24 @@ If unsure about Level 2, OMIT it entirely. Start response with {{ and end with }
 
 
 
-        # Graph cache (best-effort): cache by topic_cluster_cache_key + lang + version.
+        # Graph cache (best-effort). Re-clustering upserts the same
+        # topic_cluster_cache_key, so the key also covers the cluster result
+        # itself and the LLM settings that decide the abstraction layers.
         graph_cache_key = None
         if topic_cluster_cache_key:
             try:
+                result_hash = hashlib.md5(
+                    json.dumps(result, ensure_ascii=False, sort_keys=True).encode("utf-8")
+                ).hexdigest()
                 graph_cache_key_hash = hashlib.md5(
                     json.dumps(
                         {
                             "v": TAG_GRAPH_CACHE_VERSION,
                             "topic_cluster_cache_key": topic_cluster_cache_key,
                             "lang": str(req.lang or ""),
+                            "result": result_hash,
+                            "ai_model": str(ai_model or ""),
+                            "llm": bool(openai_api_key) and bool(openai_base_url),
                         },
                         ensure_ascii=False,
                         sort_keys=True,
