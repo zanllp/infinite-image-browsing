@@ -29,6 +29,9 @@ A new view groups images that are the same picture: identical pixels (even with 
 ### 🐛 The detail panel shows generation info more clearly
 Values that used to appear as raw text with quotes and brackets — such as `Hashes`, `Civitai resources` and `FreeU Stages` — are now formatted into readable rows: each FreeU stage on its own row, and Civitai resources with model name and version instead of long technical IDs. Hashes that already have a row of their own ("Model hash", "Lora hashes") are no longer repeated. Editing a value and saving writes it back unchanged.
 
+### 🔒 Access control enforced on metadata read endpoints
+When access control is enabled, `/image_geninfo`, `/image_geninfo_batch`, and `/image_exif` now reject paths outside the allowed folders (403 for single-file endpoints; empty entries skipped for batch), matching the other file read endpoints. Reported and fixed by Peter Wilfahrt (@p-w) in #1054.
+
 ## 2026-11-15
 ### macOS desktop preview and release 1.11.0
 - Added separate Apple Silicon and Intel macOS installers. These are ad-hoc signed preview builds, without Apple Developer ID signing or notarization; macOS may still block the first launch. See the README before installing.
@@ -1003,6 +1006,9 @@ ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此
 
 ### 🐛 详情面板更清晰地显示生成信息
 以前以带引号和括号的原始文本显示的生成信息（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在格式化为易读的条目：每个 FreeU 阶段单独一行，Civitai 资源显示模型名称和版本，而不再是冗长的技术 ID。已有单独条目的哈希（“Model hash”、“Lora hashes”）不再重复。编辑某个值并保存会原样写回。
+
+### 🔒 元数据读取接口补齐访问控制路径校验
+开启访问控制后，`/image_geninfo`、`/image_geninfo_batch` 和 `/image_exif` 现在会校验路径是否在允许的目录内（单文件接口越界返回 403，批量接口跳过越界项），与其他文件读取接口保持一致。感谢 Peter Wilfahrt (@p-w) 反馈并修复（#1054）。
 
 ## 2026-11-15
 ### macOS 桌面预览版与 1.11.0 发布准备
