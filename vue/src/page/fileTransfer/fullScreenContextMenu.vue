@@ -901,6 +901,8 @@ const editPromptAndReload = async () => {
     }
 
     table td {
+      // break between words first; the table cells of .gen-info otherwise break anywhere (break-all)
+      word-break: break-word;
       padding-right: 14px;
       padding-left: 4px;
       border-bottom: 1px solid var(--zp-secondary);

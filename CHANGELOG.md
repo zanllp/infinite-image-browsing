@@ -27,7 +27,7 @@ A new view groups images that are the same picture: identical pixels (even with 
 - The hash job starts by itself when the view is opened only for libraries of up to 20000 images; for larger ones a button starts it.
 
 ### 🐛 The detail panel shows generation info more clearly
-Values that used to appear as raw text with quotes and brackets — such as `Hashes`, `Civitai resources` and `FreeU Stages` — are now formatted into readable rows: each FreeU stage on its own row, and Civitai resources with model name and version instead of long technical IDs. Hashes that already have a row of their own ("Model hash", "Lora hashes") are no longer repeated. Editing a value and saving writes it back unchanged.
+Values that used to appear as raw text with quotes and brackets — such as `Hashes`, `Civitai resources` and `FreeU Stages` — are now formatted into readable rows: each FreeU stage on its own row, and Civitai resources with model name and version instead of long technical IDs. Hashes that already have a row of their own ("Model hash", "Lora hashes") are no longer repeated, and the remaining ones are shown as those rows: the model hash as "Model hash", LoRA and embedding hashes as "Lora hashes" and "TI hashes" with one `name [hash]` per line. Editing a value and saving writes it back unchanged.
 
 ## 2026-11-15
 ### macOS desktop preview and release 1.11.0
@@ -1002,7 +1002,7 @@ ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此
 - 仅当图库不超过 20000 张图片时，打开视图会自动启动哈希任务；更大的图库需点击按钮启动。
 
 ### 🐛 详情面板更清晰地显示生成信息
-以前以带引号和括号的原始文本显示的生成信息（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在格式化为易读的条目：每个 FreeU 阶段单独一行，Civitai 资源显示模型名称和版本，而不再是冗长的技术 ID。已有单独条目的哈希（“Model hash”、“Lora hashes”）不再重复。编辑某个值并保存会原样写回。
+以前以带引号和括号的原始文本显示的生成信息（如 `Hashes`、`Civitai resources`、`FreeU Stages`）现在格式化为易读的条目：每个 FreeU 阶段单独一行，Civitai 资源显示模型名称和版本，而不再是冗长的技术 ID。已有单独条目的哈希（“Model hash”、“Lora hashes”）不再重复，其余哈希也显示为这些条目：模型哈希显示为“Model hash”，LoRA 和嵌入哈希显示为“Lora hashes”和“TI hashes”，每行一个 `名称 [哈希]`。编辑某个值并保存会原样写回。
 
 ## 2026-11-15
 ### macOS 桌面预览版与 1.11.0 发布准备
