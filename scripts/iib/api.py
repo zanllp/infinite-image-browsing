@@ -1100,6 +1100,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
     @app.get(api_base + "/image_geninfo", dependencies=[Depends(verify_secret)])
     async def image_geninfo(path: str):
         from scripts.iib.db.update_image_data import get_exif_data
+        check_path_trust(path)
         conn = DataBase.get_conn()
         try:
             img = DbImg.get(conn, path)
@@ -1136,6 +1137,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         res = {}
         conn = DataBase.get_conn()
         for path in req.paths:
+            if not is_path_trusted(path):
+                res[path] = ""
+                continue
             try:
                 img = DbImg.get(conn, path)
                 if img:
@@ -1150,6 +1154,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
 
     @app.get(api_base + "/image_exif", dependencies=[Depends(verify_secret)])
     async def image_exif(path: str):
+        check_path_trust(path)
         try:
             if get_video_type(path):
                 return {}
