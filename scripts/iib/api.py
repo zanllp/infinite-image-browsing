@@ -389,17 +389,14 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         if not enable_access_control:
             return True
         try:
-            parent_paths = mem["all_scanned_paths"]
             path = to_abs_path(path)
-            for parent_path in parent_paths:
+            for parent_path in mem["all_scanned_paths"]:
                 parent_path = os.path.realpath(parent_path)
-                if len(path) <= len(parent_path):
-                    if parent_path.startswith(path):
-                        return True
-                else:
-                    if path.startswith(parent_path + os.sep):
-                        return True
-        except:
+                # inside a scanned path, or one of its ancestors so the UI can
+                # navigate down to it; commonpath compares whole path components
+                if safe_commonpath([path, parent_path]) in (path, parent_path):
+                    return True
+        except Exception:
             pass
         return False
 
