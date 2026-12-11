@@ -19,6 +19,7 @@ const { parse, formatGenInfoValue, quoteGenInfoValue, withoutDerivedDuplicates }
 // values from the vm context have another prototype, compare as plain JSON
 const norm = (x) => x && JSON.parse(JSON.stringify(x))
 const same = (actual, expected, msg) => strict.deepEqual(norm(actual), norm(expected), msg)
+const assertKeys = (obj, keys) => strict.deepEqual(Object.keys(obj), keys)
 
 const HASHES = 'Hashes: "{\\"model\\":\\"0123456789\\",\\"vae\\":\\"abcdef0123\\"}"'
 const RESOURCES = 'Civitai resources: "[{\\"type\\":\\"checkpoint\\",\\"name\\":\\"example-model\\"},{\\"type\\":\\"lora\\",\\"name\\":\\"example-lora\\",\\"weight\\":0.8}]"'
@@ -97,13 +98,35 @@ test('the display drops the model hash from both Hashes objects', () => {
   same(parsed['Hashes'], { model: '0123456789' })
 })
 
-test('the display keeps other hashes and a model hash that differs', () => {
-  const kept = withoutDerivedDuplicates({ 'Model hash': '0123456789', Hashes: { model: '0123456789', 'LORA:example': 'abcdef0123' }, hashes: { model: '0123456789' } })
-  same(kept, { 'Model hash': '0123456789', Hashes: { 'LORA:example': 'abcdef0123' } })
+test('the display keeps a model hash that differs', () => {
   const other = { 'Model hash': '0123456789', Hashes: { model: 'ffffffffff' } }
   same(withoutDerivedDuplicates(other), other)
-  const noRow = { Hashes: { model: '0123456789' } }
-  same(withoutDerivedDuplicates(noRow), noRow)
+})
+
+test('the display shows a model hash without its own row as the Model hash row', () => {
+  same(withoutDerivedDuplicates({ Hashes: { model: '0123456789' } }), { 'Model hash': '0123456789' })
+  // both objects restate it, one row comes out; the row takes the place of the first object
+  same(withoutDerivedDuplicates({ Seed: 1, Hashes: { model: '0123456789' }, hashes: { model: '0123456789' }, Size: '8x8' }),
+    { Seed: 1, 'Model hash': '0123456789', Size: '8x8' })
+})
+
+test('the display shows lora hashes without a Lora hashes row as that row', () => {
+  const shown = withoutDerivedDuplicates({
+    'Model hash': '0123456789', Hashes: { 'LORA:example lora V2-000030': 'abcdef0123', 'LORA:other': 'bbbbbbbbbb' }, Seed: 1,
+  })
+  same(shown, { 'Model hash': '0123456789', 'Lora hashes': 'example lora V2-000030 [abcdef0123]\nother [bbbbbbbbbb]', Seed: 1 })
+  assertKeys(shown, ['Model hash', 'Lora hashes', 'Seed'])
+})
+
+test('the display shows embedding hashes as the TI hashes row', () => {
+  same(withoutDerivedDuplicates({ Hashes: { 'embed:easynegative': 'cccccccccc' } }), { 'TI hashes': 'easynegative [cccccccccc]' })
+})
+
+test('the display keeps hashes of another kind as they are', () => {
+  same(withoutDerivedDuplicates({ Hashes: { vae: 'abcdef0123', 'LORA:x': 'aaaa' } }), { Hashes: { vae: 'abcdef0123' }, 'Lora hashes': 'x [aaaa]' })
+  // an entry that is not a text cannot be a row
+  const odd = { Hashes: { 'LORA:x': { nested: 1 }, model: ['a'] } }
+  same(withoutDerivedDuplicates(odd), odd)
 })
 
 test('the display drops the lora hashes the Lora hashes row already lists', () => {
@@ -114,16 +137,24 @@ test('the display drops the lora hashes the Lora hashes row already lists', () =
   strict.equal('Hashes' in shown, false)  // model and the listed lora both have rows → the object empties and goes
   strict.equal('hashes' in shown, false)
   strict.equal(shown['Model hash'], '0123456789')
-  strict.equal(shown['Lora hashes'], 'example-lora: abcdef0123')
+  strict.equal(shown['Lora hashes'], 'example-lora [abcdef0123]')
   same(parsed['Hashes'], { model: '0123456789', 'LORA:example-lora': 'abcdef0123' })  // parse() itself unchanged
 })
 
-test('the display keeps a lora hash no row lists', () => {
-  const kept = withoutDerivedDuplicates({
+test('the display adds a lora hash the Lora hashes row lacks to that row', () => {
+  const shown = withoutDerivedDuplicates({
     'Model hash': '0123456789', 'Lora hashes': 'example-lora: aaaa',
     Hashes: { model: '0123456789', 'LORA:example-lora': 'aaaa', 'LORA:other': 'bbbb' },
   })
-  same(kept, { 'Model hash': '0123456789', 'Lora hashes': 'example-lora: aaaa', Hashes: { 'LORA:other': 'bbbb' } })
+  same(shown, { 'Model hash': '0123456789', 'Lora hashes': 'example-lora [aaaa]\nother [bbbb]' })
+})
+
+test('the display lists the pairs of a Lora hashes and TI hashes row one per line', () => {
+  const shown = withoutDerivedDuplicates({ 'Lora hashes': 'lora-a: 0123456789ab, lora b: abcdef012345', 'TI hashes': 'emb: 1111111111', Seed: 1 })
+  same(shown, { 'Lora hashes': 'lora-a [0123456789ab]\nlora b [abcdef012345]', 'TI hashes': 'emb [1111111111]', Seed: 1 })
+  // a row that is no list of "name: hash" pairs stays as it is and takes no more entries
+  const odd = { 'Lora hashes': 'abc123,def456', Hashes: { 'LORA:x': 'aaaa' } }
+  same(withoutDerivedDuplicates(odd), odd)
 })
 
 test('the display drops the computed resources', () => {
@@ -131,7 +162,7 @@ test('the display drops the computed resources', () => {
   strict.equal(parsed.resources.length, 2)
   const shown = withoutDerivedDuplicates(parsed)
   strict.equal('resources' in shown, false)
-  strict.equal(shown['Lora hashes'], 'example-lora: 0123456789ab')
+  strict.equal(shown['Lora hashes'], 'example-lora [0123456789ab]')
   strict.equal(parsed.resources.length, 2)
 })
 

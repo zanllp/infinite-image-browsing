@@ -93,22 +93,26 @@ const civitaiResourceRow = (res: Record<string, any>) => {
   return row
 }
 
-// the hash values a "Lora hashes" row lists, e.g. "a: 111, b: 222" → Set {"111", "222"}; matched by value so the
-// name format (and any colon in it) does not matter
-const loraHashValues = (row: unknown): Set<string> => {
-  const values = new Set<string>()
-  if (typeof row !== 'string') return values
+// the "name: hash, name: hash" pairs of a "Lora hashes" or "TI hashes" row; undefined when the row is no such list
+const hashPairs = (row: unknown): [string, string][] | undefined => {
+  if (typeof row !== 'string') return undefined
+  const pairs: [string, string][] = []
   for (const part of row.split(',')) {
-    const hash = part.slice(part.lastIndexOf(':') + 1).trim()
-    if (hash) values.add(hash)
+    const colon = part.lastIndexOf(':')
+    const name = part.slice(0, colon).trim()
+    const hash = part.slice(colon + 1).trim()
+    if (colon < 0 || !name || !hash) return undefined
+    pairs.push([name, hash])
   }
-  return values
+  return pairs
 }
 
 // for display: leave out what the other rows already say and show FreeU stages and Civitai resources as rows.
-// The model hash and the lora hashes have rows of their own ("Model hash", "Lora hashes"), so they leave the
-// Hashes objects (written "Hashes" and computed "hashes"); an object left empty disappears, and a hash that no
-// row covers stays. The computed "resources" only restate the model row, the Lora hashes row and <lora:> tags.
+// The Hashes objects (written "Hashes" and computed "hashes") are shown as the rows A1111 uses: the model hash as
+// "Model hash", the LORA:<name> entries as "Lora hashes" and the embed:<name> entries as "TI hashes". Those two rows
+// list one "name [hash]" per line, also when A1111 wrote them as "name: hash, …". An entry whose row already has
+// its hash drops out, one the row lacks is added to it; an object left empty disappears and a hash that fits no
+// row stays as it is. The computed "resources" only restate the model row, the Lora hashes row and <lora:> tags.
 export function withoutDerivedDuplicates<T extends Record<string, any>>(meta: T): T {
   const out: Record<string, any> = {}
   for (const [key, value] of Object.entries(meta)) {
@@ -127,24 +131,59 @@ export function withoutDerivedDuplicates<T extends Record<string, any>>(meta: T)
     } else out[key] = value
   }
   delete out.resources
-  const modelHash = out['Model hash']
-  const listedLoraHashes = loraHashValues(out['Lora hashes'])
+
+  // the row each kind of entry belongs to, its prefix in the Hashes object and the pairs the row shows; a row that
+  // is not a list of pairs keeps its text and takes nothing more
+  const kinds = [
+    { row: 'Lora hashes', prefix: /^lora:/i },
+    { row: 'TI hashes', prefix: /^embed:/i },
+  ].map((kind) => ({ ...kind, pairs: out[kind.row] === undefined ? [] : hashPairs(out[kind.row]) as [string, string][] | undefined, changed: false }))
+  const hasHash = (pairs: [string, string][], hash: string) => pairs.some(([, h]) => h === hash)
+  let modelHash: string | undefined = out['Model hash'] === undefined ? undefined : String(out['Model hash'])
+  let addedModelHash = false
+  const rests: Record<string, Record<string, any>> = {}
   for (const key of ['Hashes', 'hashes']) {
     const hashes = out[key]
     if (hashes === null || typeof hashes !== 'object' || Array.isArray(hashes)) continue
     const rest: Record<string, any> = {}
-    let removed = false
     for (const [k, v] of Object.entries(hashes)) {
-      if (k === 'model' && modelHash !== undefined && String(v) === String(modelHash)) { removed = true; continue }
-      if (k.startsWith('LORA:') && listedLoraHashes.has(String(v))) { removed = true; continue }
+      const hash = String(v)
+      const kind = kinds.find((kd) => kd.prefix.test(k))
+      if (k === 'model' && (typeof v === 'string' || typeof v === 'number') && hash) {
+        if (modelHash === undefined) { modelHash = hash; addedModelHash = true; continue }
+        if (modelHash === hash) continue
+      } else if (kind?.pairs && typeof v === 'string' && hash) {
+        if (!hasHash(kind.pairs, hash)) {
+          kind.pairs.push([k.slice(k.indexOf(':') + 1), hash])
+          kind.changed = true
+        }
+        continue
+      }
       rest[k] = v
     }
-    if (removed) {
-      if (Object.keys(rest).length) out[key] = rest
-      else delete out[key]
-    }
+    rests[key] = rest
   }
-  return out as T
+  for (const kind of kinds) {
+    if (kind.pairs?.length) out[kind.row] = kind.pairs.map(([name, hash]) => `${name} [${hash}]`).join('\n')
+  }
+
+  const shown: Record<string, any> = {}
+  let placed = false
+  // the rows the Hashes objects gave rise to take the place of the first object
+  const place = () => {
+    if (placed) return
+    placed = true
+    if (addedModelHash) shown['Model hash'] = modelHash
+    for (const kind of kinds) if (kind.changed && !(kind.row in shown)) shown[kind.row] = out[kind.row]
+  }
+  for (const [key, value] of Object.entries(out)) {
+    if (key in rests) {
+      place()
+      if (Object.keys(rests[key]).length) shown[key] = rests[key]
+    } else if (!(key in shown)) shown[key] = value
+  }
+  place()
+  return shown as T
 }
 
 export function parse(parameters: string): ImageMeta {
