@@ -5,7 +5,6 @@ import { RecycleScroller } from '@/components/recycleScroller'
 import FullscreenPreview from '@/page/fileTransfer/FullscreenPreview.vue'
 import { getDbBasicInfo, getExpiredDirs, getImagesBySubstr, updateImageData, type DataBaseBasicInfo, type Tag, type TagId, SearchBySubstrReq } from '@/api/db'
 import { copy2clipboardI18n,  makeAsyncFunctionSingle, useGlobalEventListen } from '@/util'
-import fullScreenContextMenu from '@/page/fileTransfer/fullScreenContextMenu.vue'
 import { LeftCircleOutlined, RightCircleOutlined, regex, AimOutlined, HistoryOutlined, SaveOutlined, FilterOutlined, ReloadOutlined } from '@/icon'
 import { message } from 'ant-design-vue'
 import { t } from '@/i18n'
@@ -546,8 +545,6 @@ const { onClearAllSelected, onSelectAll, onReverseSelect } = useKeepMultiSelect(
     </ASpin>
     <FullscreenPreview :files="images" :preview-idx="previewIdx" :previewing="previewing"
       @visible-change="onPreviewVisibleChange" />
-    <fullScreenContextMenu v-if="previewing && images && images[previewIdx]" :file="images[previewIdx]"
-      :idx="previewIdx" @context-menu-click="onContextMenuClickU" />
   </div>
 </template>
 <style scoped lang="scss">

@@ -1,56 +1,58 @@
-import { Ref, computed, onMounted, reactive, toRefs, watch } from 'vue'
+import { computed, onScopeDispose, reactive, toRefs, watch, watchEffect, type Ref } from 'vue'
 import { debounce, cloneDeep } from 'lodash-es'
 import { useGlobalStore } from '@/store/useGlobalStore'
+import { useInfoPanelStore } from '@/store/useInfoPanelStore'
 import { setAppFeSetting } from '@/api'
-import { useLocalStorage } from '@vueuse/core'
+import { useLocalStorage, useWindowSize } from '@vueuse/core'
 import { prefix } from './const'
 
 type LayoutConf = { enable: boolean, panelWidth: number, alwaysOn: boolean }
 let lastState: LayoutConf | null = null
 
+const sync = debounce((val) => setAppFeSetting('fullscreen_layout', val), 300)
 
-export const useFullscreenLayout = () => {
+export const useFullscreenLayout = (dragWidth: Ref<number | undefined>) => {
   const g = useGlobalStore()
-  // 只存储和提供给state的值
+  const panel = useInfoPanelStore()
   const storageState = useLocalStorage(prefix + 'fullscreen_layout', { enable: true, panelWidth: 384, alwaysOn: true })
   const state = reactive<LayoutConf>(lastState ?? g.conf?.app_fe_setting?.fullscreen_layout ?? cloneDeep(storageState.value))
-
-  const panelwidtrhStyleVarName = '--iib-lr-layout-info-panel-width'
-  const lrLayoutContainerOffset = computed(() => state.alwaysOn && state.enable ? state.panelWidth : 0)
+  const { width: viewportWidth } = useWindowSize()
+  const maxPanelWidth = computed(() => panel.docked ? Math.min(1024, Math.floor(viewportWidth.value / 2)) : 1024)
+  // Live dragging and viewport changes should not overwrite the saved width.
+  const layout = reactive({
+    ...toRefs(state),
+    maxPanelWidth,
+    panelWidth: computed({
+      get: () => Math.min(dragWidth.value ?? (state.panelWidth || 384), maxPanelWidth.value),
+      set: (width: number) => { state.panelWidth = width }
+    })
+  })
 
   watch(state, (val) => {
     storageState.value = cloneDeep(val)
-    onUpdate(state, panelwidtrhStyleVarName, lrLayoutContainerOffset)
     sync(state)
     lastState = state
-  }, { deep: true })
+  })
 
-
-  onMounted(() => onUpdate(state, panelwidtrhStyleVarName, lrLayoutContainerOffset))
-
-  const { enable, panelWidth, alwaysOn } = toRefs(state)
-  return {
-    state, 
-    isLeftRightLayout: enable,
-    panelwidtrhStyleVarName,
-    lrLayoutInfoPanelWidth: panelWidth,
-    lrMenuAlwaysOn: alwaysOn
+  // Docking overrides the preview layout without changing the user's floating/hover preferences.
+  const style = document.documentElement.style
+  const reset = () => {
+    document.body.classList.remove('fullscreen-lr-layout', 'workspace-info-pinned')
+    style.removeProperty('--iib-lr-layout-info-panel-width')
+    style.removeProperty('--iib-lr-layout-container-offset')
   }
-}
-
-
-const sync = debounce((val) => setAppFeSetting('fullscreen_layout', val), 300)
-
-const onUpdate = debounce((state: LayoutConf, panelwidtrhStyleVarName: string, lrLayoutContainerOffset: Ref<number>) => {
-  
-  if (state.enable) {
+  watchEffect(() => {
+    if (!panel.docked && !state.enable) return reset()
+    const panelWidth = layout.panelWidth + 'px'
+    // The grid and both media previews stop at the same edge of the workspace gutter.
+    const offset = panel.docked
+      ? 'calc(var(--iib-lr-layout-info-panel-width) + 6px)'
+      : state.alwaysOn ? panelWidth : '0px'
     document.body.classList.add('fullscreen-lr-layout')
-    document.documentElement.style.setProperty(panelwidtrhStyleVarName, `${state.panelWidth}px`)
-    document.documentElement.style.setProperty('--iib-lr-layout-container-offset', `${lrLayoutContainerOffset.value}px`)
-  } else {
-    document.documentElement.style.removeProperty(panelwidtrhStyleVarName)
-    document.documentElement.style.removeProperty('--iib-lr-layout-container-offset')
-    document.body.classList.remove('fullscreen-lr-layout')
-  }
+    document.body.classList.toggle('workspace-info-pinned', panel.docked)
+    style.setProperty('--iib-lr-layout-info-panel-width', panelWidth)
+    style.setProperty('--iib-lr-layout-container-offset', offset)
+  })
+  onScopeDispose(reset)
+  return layout
 }
-, 300)

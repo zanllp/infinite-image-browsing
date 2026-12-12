@@ -10,7 +10,8 @@ import { isImageFile, isVideoFile, isAudioFile, formatDuration } from '@/util'
 import { toImageThumbnailUrl, toVideoCoverUrl, toRawFileUrl } from '@/util/file'
 import { getCachedVideoDuration, loadVideoDuration } from '@/util/videoDuration'
 import type { MenuInfo } from 'ant-design-vue/lib/menu/src/interface'
-import { computed, ref, nextTick, watch, onBeforeUnmount } from 'vue'
+import { computed, inject, ref, nextTick, watch, onBeforeUnmount } from 'vue'
+import { infoPanelSourceKey, useInfoPanelStore } from '@/store/useInfoPanelStore'
 import ContextMenu from './ContextMenu.vue'
 import ChangeIndicator from './ChangeIndicator.vue'
 import DraggableImage from './DraggableImage.vue'
@@ -30,6 +31,8 @@ const { t } = useI18n()
 
 const global = useGlobalStore()
 const tagStore = useTagStore()
+const panel = useInfoPanelStore()
+const panelSource = inject(infoPanelSourceKey, undefined)
 
 const props = withDefaults(
   defineProps<{
@@ -306,7 +309,23 @@ watch(
 onBeforeUnmount(() => window.clearTimeout(videoDurationTimer))
 
 // 处理文件点击事件
+const panelSelected = computed(() => panel.docked && panel.isSelected(props.file, panelSource))
 const handleFileClick = (event: MouseEvent) => {
+  const { file, idx } = props
+  if (panel.docked && file.type === 'file' && (isImageFile(file.name) || isVideoFile(file.name))) {
+    if ((event.target as Element).closest('.more, .close-icon, .inline-play-overlay, video')) return
+    if (event.shiftKey || event.ctrlKey || event.metaKey) {
+      emit('fileItemClick', event, file, idx)
+      return
+    }
+    // Select immediately; only the second click continues to the original preview handler.
+    if (event.detail !== 2 || !panelSelected.value) {
+      panel.select(file, idx, panelSource)
+      event.preventDefault()
+      if (props.enableBuiltinPreview) event.stopPropagation()
+      return
+    }
+  }
   // 检查magic switch是否开启且是图片文件（视频有自己的处理逻辑）
   if (global.magicSwitchTiktokView && props.file.type === 'file' && isImageFile(props.file.name)) {
     // 阻止事件传播，防止 a-image 组件也触发预览
@@ -334,7 +353,8 @@ const handleFileClick = (event: MouseEvent) => {
 }
 
 // 处理视频点击事件
-const handleVideoClick = () => {
+const handleVideoClick = (event: MouseEvent) => {
+  if (event.defaultPrevented) return
   // 如果正在原地播放，先停止播放
   if (isPlayingInline.value) {
     isPlayingInline.value = false
@@ -377,6 +397,7 @@ const handleAudioClick = () => {
     " @update:visible="(v: boolean) => typeof idx === 'number' && emit('update:showMenuIdx', v ? idx : -1)">
     <li class="file file-item-trigger grid" :class="{
     clickable: file.type === 'dir' || previewable,
+    'panel-selected': panelSelected,
     selected
   }" :data-idx="idx" :key="file.name" draggable="true" @dragstart="emit('dragstart', $event, idx)"
       @dragend="emit('dragend', $event, idx)" @dragover="handleDragOver" @drop="handleDrop"
@@ -817,6 +838,10 @@ const handleAudioClick = () => {
 
   &.clickable {
     cursor: pointer;
+  }
+
+  &.panel-selected {
+    outline: var(--zp-brand-primary) solid 2px;
   }
 
   &.selected {

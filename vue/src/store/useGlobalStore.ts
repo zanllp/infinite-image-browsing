@@ -248,7 +248,8 @@ export const presistKeys = [
   'showRecentInStartup',
   'showTiktokNavigator',
   'autoUpdateIndex',
-  'fullscreenMenuBlockVisibility'
+  'fullscreenMenuBlockVisibility',
+  'fullscreenMenuActionVisibility'
 ]
 
 function cellWidthMap(x: number): number {
@@ -416,6 +417,15 @@ export const useGlobalStore = defineStore(
       draggableImage: true,
       tabs: true
     })
+    const fullscreenMenuActionVisibility = ref({
+      openContextMenu: true,
+      download: true,
+      copyPrompt: true,
+      copyPositivePrompt: true,
+      aiAnalyzeTags: true,
+      tiktokView: true,
+      editPrompt: true
+    })
 
     // ===== Organize Jobs Management =====
     interface OrganizeJob {
@@ -507,6 +517,7 @@ export const useGlobalStore = defineStore(
       showRecentInStartup,
       autoUpdateIndex: ref(true),
       fullscreenMenuBlockVisibility,
+      fullscreenMenuActionVisibility,
       // Organize jobs
       activeOrganizeJobs,
       showOrganizePanel,

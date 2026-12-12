@@ -4,7 +4,6 @@ import { RecycleScroller } from '@/components/recycleScroller'
 import FullscreenPreview from '@/page/fileTransfer/FullscreenPreview.vue'
 import { nextTick, watch, reactive } from 'vue'
 import { copy2clipboardI18n } from '@/util'
-import fullScreenContextMenu from '@/page/fileTransfer/fullScreenContextMenu.vue'
 import { LeftCircleOutlined, RightCircleOutlined } from '@/icon'
 import { useImageSearch } from '@/page/TagSearch/hook'
 import { useGlobalStore } from '@/store/useGlobalStore'
@@ -201,12 +200,6 @@ const onTiktokViewClick = () => {
 
     <FullscreenPreview :files="images" :preview-idx="previewIdx" :previewing="previewing"
       @visible-change="onPreviewVisibleChange" />
-    <fullScreenContextMenu
-      v-if="previewing && images && images[previewIdx]"
-      :file="images[previewIdx]"
-      :idx="previewIdx"
-      @context-menu-click="onContextMenuClickU"
-    />
   </div>
 </template>
 

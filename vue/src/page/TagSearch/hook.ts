@@ -13,6 +13,7 @@ import {
 } from '../fileTransfer/hook'
 import { makeAsyncIterator } from 'vue3-ts-util'
 import { getImagesByTags } from '@/api/db'
+import { useInfoPanelSource } from '@/store/useInfoPanelStore'
 
 export const createImageSearchIter = (
   fetchfn: (cursor: string) => ReturnType<typeof getImagesByTags>
@@ -47,6 +48,7 @@ export const useImageSearch = (iter: ReturnType<typeof createImageSearchIter>) =
     stack.value = [{ curr: '', files: images.value! }] // hack，for delete multi files
     await onContextMenuClick(e, file, idx)
   }
+  useInfoPanelSource(images, previewIdx, previewing, onContextMenuClickU)
 
   useEventListen('removeFiles', async ({ paths }) => {
     paths.forEach((v) => deletedImagePahts.add(v))

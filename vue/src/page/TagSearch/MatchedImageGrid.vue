@@ -5,7 +5,6 @@ import FullscreenPreview from '@/page/fileTransfer/FullscreenPreview.vue'
 import { getImagesByTags, type MatchImageByTagsReq } from '@/api/db'
 import { nextTick, watch, ref } from 'vue'
 import { copy2clipboardI18n } from '@/util'
-import fullScreenContextMenu from '@/page/fileTransfer/fullScreenContextMenu.vue'
 import { LeftCircleOutlined, RightCircleOutlined, ReloadOutlined } from '@/icon'
 import { useImageSearch, createImageSearchIter } from './hook'
 import { openRebuildImageIndexModal } from '@/components/functionalCallableComp'
@@ -213,12 +212,6 @@ const onTiktokViewClick = () => {
     </ASpin>
     <FullscreenPreview :files="images" :preview-idx="previewIdx" :previewing="previewing"
       @visible-change="onPreviewVisibleChange" />
-    <fullScreenContextMenu
-      v-if="previewing && images && images[previewIdx]"
-      :file="images[previewIdx]"
-      :idx="previewIdx"
-      @context-menu-click="onContextMenuClickU"
-    />
   </div>
 </template>
 <style scoped lang="scss">
