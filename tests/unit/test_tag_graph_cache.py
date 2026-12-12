@@ -1,28 +1,44 @@
-"""Graph cache of /cluster_tag_graph: invalidation and size.
+"""Topic clustering and tag graph caches: lookup, invalidation and size.
 
 Runs the real endpoint against a throwaway SQLite database with the LLM call
 mocked, so no network access is needed.
 """
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-_TMP_ROOT = os.path.join(tempfile.gettempdir(), "iib_tag_graph_cache")
-shutil.rmtree(_TMP_ROOT, ignore_errors=True)
-os.makedirs(_TMP_ROOT, exist_ok=True)
-os.environ["IIB_DB_PATH"] = os.path.join(_TMP_ROOT, "iib.db")
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from fastapi import FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from scripts.iib import tag_graph  # noqa: E402
-from scripts.iib.db.datamodel import DataBase  # noqa: E402
+from scripts.iib import tag_graph, topic_cluster
+from scripts.iib.db.datamodel import DataBase, GlobalSetting
+from scripts.iib.userdata import export_user_data
 
 FOLDERS = ["/images/a"]
 CACHE_KEY = "topic-cache-1"
+
+
+def _close_conn():
+    conn = getattr(DataBase.local, "conn", None)
+    if conn is not None:
+        conn.close()
+        del DataBase.local.conn
+
+
+def setUpModule():
+    global _tmp_root, _saved_db_path
+    _close_conn()
+    _saved_db_path = DataBase.path
+    _tmp_root = tempfile.TemporaryDirectory(prefix="iib_tag_graph_cache_")
+    DataBase.path = os.path.join(_tmp_root.name, "iib.db")
+
+
+def tearDownModule():
+    _close_conn()
+    DataBase.path = _saved_db_path
+    _tmp_root.cleanup()
 
 
 def _clusters(n, tags_per_cluster=3, salt=""):
@@ -39,12 +55,38 @@ def _clusters(n, tags_per_cluster=3, salt=""):
     }
 
 
+class TopicClusterCacheTest(unittest.TestCase):
+    def test_cached_lookup_matches_job_and_distinguishes_recursive_mode(self):
+        app = FastAPI()
+        topic_cluster.mount_topic_cluster_routes(
+            app, "/db", lambda: None, lambda: None,
+            embedding_model="emb", ai_model="model-1",
+            openai_base_url="http://llm.invalid/v1", openai_api_key="key",
+        )
+        # An empty folder exercises the real job and SQLite cache without network calls.
+        with tempfile.TemporaryDirectory() as folder, TestClient(app) as client:
+            req = {"folder_paths": [folder], "lang": "en"}
+            cached = "/db/cluster_iib_output_cached"
+            started = client.post("/db/cluster_iib_output_job_start", json=req)
+            self.assertEqual(started.status_code, 200, started.text)
+            job = client.get("/db/cluster_iib_output_job_status", params=started.json()).json()
+            self.assertEqual(job["status"], "done", job)
+
+            for mode in ({}, {"recursive": True}, {"recursive": None}):
+                with self.subTest(mode=mode):
+                    result = client.post(cached, json={**req, **mode}).json()
+                    self.assertTrue(result["cache_hit"])
+                    self.assertEqual(result["result"], job["result"])
+            flat = client.post(cached, json={**req, "recursive": False}).json()
+            self.assertFalse(flat["cache_hit"])
+
+
 class TagGraphCacheTest(unittest.TestCase):
     def setUp(self):
         self.conn = DataBase.get_conn()
         with self.conn:
             self.conn.execute("DELETE FROM topic_cluster_cache")
-            self.conn.execute("DELETE FROM global_setting WHERE name LIKE 'tag_%'")
+            self.conn.execute("DELETE FROM global_setting WHERE name GLOB 'tag_*'")
         self.llm_calls = []
 
         app = FastAPI()
@@ -58,6 +100,7 @@ class TagGraphCacheTest(unittest.TestCase):
             openai_api_key="key",
         )
         self.client = TestClient(app)
+        self.addCleanup(self.client.close)
 
         def fake_post(url, *args, **kwargs):
             payload = kwargs.get("json") or json.loads(kwargs.get("data") or "{}")
@@ -95,7 +138,25 @@ class TagGraphCacheTest(unittest.TestCase):
         return resp.json()
 
     def _graph_entries(self):
-        return self.conn.execute("SELECT COUNT(*) FROM global_setting WHERE name LIKE 'tag_graph_%'").fetchone()[0]
+        return self.conn.execute("SELECT COUNT(*) FROM global_setting WHERE name GLOB 'tag_graph_*'").fetchone()[0]
+
+    def test_global_settings_skip_graph_cache_but_direct_reads_still_work(self):
+        self._store_result(_clusters(5))
+        graph = self._graph()
+        key = tag_graph.graph_cache_key(CACHE_KEY, "en")
+        GlobalSetting.save_setting(self.conn, "tag_graphics", "true")
+
+        settings = GlobalSetting.get_all_settings(self.conn)
+        self.assertNotIn(key, settings)
+        self.assertTrue(settings["tag_graphics"])
+        self.assertEqual(GlobalSetting.get_setting(self.conn, key)["graph"], graph)
+
+    def test_user_data_export_excludes_graph_cache(self):
+        self._store_result(_clusters(5))
+        self._graph()
+        GlobalSetting.save_setting(self.conn, "tag_graphics", "true")
+
+        self.assertEqual(export_user_data(self.conn)["settings"], {"tag_graphics": True})
 
     def test_unchanged_inputs_hit_the_cache(self):
         self._store_result(_clusters(5))

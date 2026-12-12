@@ -60,7 +60,7 @@ DERIVED_TAG_TYPES = {
 }
 
 # global_setting rows that are derived caches rather than user settings.
-DERIVED_SETTING_PREFIXES = ("trend_stats_", "tag_abstraction_")
+DERIVED_SETTING_PREFIXES = ("trend_stats_", "tag_abstraction_", "tag_graph_")
 
 ALLOWED_EXTRA_PATH_TYPES = {"walk", "scanned", "scanned-fixed", "cli_access_only"}
 
@@ -439,7 +439,7 @@ def export_user_data(conn: Connection) -> Dict[str, Any]:
 
         cur.execute("SELECT name, setting_json FROM global_setting")
         settings: Dict[str, Any] = {}
-        for name, raw in cur.fetchall():
+        for name, raw in cur:
             if not isinstance(name, str) or _is_derived_setting(name):
                 continue
             try:

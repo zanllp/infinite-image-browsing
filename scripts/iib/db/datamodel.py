@@ -1771,10 +1771,7 @@ class GlobalSetting:
     @classmethod
     def get_all_settings(cls, conn):
         with closing(conn.cursor()) as cur:
-            cur.execute("SELECT * FROM global_setting")
-            rows = cur.fetchall()
-            settings = {}
-            for row in rows:
-                settings[row[1]] = json.loads(row[0])
-            return settings
+            # Large graph caches are read by key, not sent to the frontend.
+            cur.execute("SELECT name, setting_json FROM global_setting WHERE name NOT GLOB 'tag_graph_*'")
+            return {name: json.loads(raw) for name, raw in cur}
 
