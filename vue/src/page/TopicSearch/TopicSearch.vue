@@ -50,6 +50,7 @@ const collapseCacheResult = () => {
 
 const job = ref<ClusterIibOutputJobStatusResp | null>(null)
 const jobId = ref<string>('')
+const completedJobId = ref('')
 let _jobTimer: any = null
 
 const jobRunning = computed(() => {
@@ -206,11 +207,16 @@ const pollJob = async () => {
   const id = jobId.value
   if (!id) return
   const st = await getClusterIibOutputJobStatus(id)
+  if (id !== jobId.value) return
   job.value = st
   if (st.status === 'done') {
     stopJobPoll()
     loading.value = false
-    if (st.result) result.value = st.result
+    if (st.result) {
+      result.value = st.result
+      // The same folders can now have a different graph. Reload only after the result is saved.
+      completedJobId.value = id
+    }
     cacheInfo.value = null
   } else if (st.status === 'error') {
     stopJobPoll()
@@ -261,6 +267,7 @@ const refresh = async () => {
     jobId.value = started.job_id
     // poll immediately + interval
     await pollJob()
+    if (!jobRunning.value) return
     _jobTimer = setInterval(() => {
       void pollJob()
     }, 800)
@@ -612,6 +619,7 @@ watch(
     <!-- Tag Graph View -->
     <div v-else-if="activeTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
       <TagRelationGraph
+        :key="completedJobId"
         :folders="scopeFolders"
         :lang="g.lang"
         @search-tag="handleSearchTag"

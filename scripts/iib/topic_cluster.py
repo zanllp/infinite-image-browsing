@@ -904,7 +904,7 @@ def mount_topic_cluster_routes(
             batch_size = max(1, min(int(req.batch_size or 64), 256))
             max_chars = max(256, min(int(req.max_chars or 4000), 8000))
             force = bool(req.force_embed)
-            recursive = bool(req.recursive) if req.recursive is not None else True
+            recursive = req.include_subfolders
             logger.info(f"[_run_cluster_job] recursive={recursive}, req.recursive={req.recursive}")
             for f in folders:
                 logger.info(f"[_run_cluster_job] Building embeddings for folder: {f}, recursive={recursive}")
@@ -934,20 +934,7 @@ def mount_topic_cluster_routes(
             embeddings_count = int(row[0] or 0)
             embeddings_max_updated_at = str(row[1] or "")
 
-            cache_params = {
-                "model": model,
-                "threshold": float(req.threshold or 0.90),
-                "min_cluster_size": int(req.min_cluster_size or 2),
-                "assign_noise_threshold": req.assign_noise_threshold,
-                "title_model": req.title_model,
-                "lang": str(req.lang or ""),
-                "nv": _PROMPT_NORMALIZE_VERSION,
-                "nm": _PROMPT_NORMALIZE_MODE,
-                "recursive": recursive,
-            }
-            h = hashlib.sha1()
-            h.update(json.dumps({"folders": folders, "params": cache_params}, ensure_ascii=False, sort_keys=True).encode("utf-8"))
-            cache_key = h.hexdigest()
+            cache_key, cache_params = _cluster_cache_key_and_params(req, folders, model)
             cached = TopicClusterCache.get(conn, cache_key)
             if (
                 cached
@@ -1331,6 +1318,27 @@ def mount_topic_cluster_routes(
         # Existing folder names in dest directory (for file organize: AI will prefer reusing these)
         existing_folder_names: Optional[List[str]] = None
 
+        @property
+        def include_subfolders(self) -> bool:
+            return self.recursive is not False
+
+    def _cluster_cache_key_and_params(
+        req: ClusterIibOutputReq, folders: List[str], model: str
+    ) -> Tuple[str, Dict]:
+        params = {
+            "model": model,
+            "threshold": float(req.threshold or 0.90),
+            "min_cluster_size": int(req.min_cluster_size or 2),
+            "assign_noise_threshold": req.assign_noise_threshold,
+            "title_model": req.title_model,
+            "lang": str(req.lang or ""),
+            "nv": _PROMPT_NORMALIZE_VERSION,
+            "nm": _PROMPT_NORMALIZE_MODE,
+            "recursive": req.include_subfolders,
+        }
+        payload = json.dumps({"folders": folders, "params": params}, ensure_ascii=False, sort_keys=True)
+        return hashlib.sha1(payload.encode("utf-8")).hexdigest(), params
+
     def _scope_cache_stale_by_folders(conn: Connection, folders: List[str]) -> Dict:
         """
         Determine whether selected folders (and their subfolders) appear to have changed
@@ -1414,19 +1422,7 @@ def mount_topic_cluster_routes(
         model = req.model or embedding_model
         conn = DataBase.get_conn()
 
-        cache_params = {
-            "model": str(model),
-            "threshold": float(req.threshold or 0.90),
-            "min_cluster_size": int(req.min_cluster_size or 2),
-            "assign_noise_threshold": req.assign_noise_threshold,
-            "title_model": req.title_model,
-            "lang": str(req.lang or ""),
-            "nv": _PROMPT_NORMALIZE_VERSION,
-            "nm": _PROMPT_NORMALIZE_MODE,
-        }
-        h = hashlib.sha1()
-        h.update(json.dumps({"folders": folders, "params": cache_params}, ensure_ascii=False, sort_keys=True).encode("utf-8"))
-        cache_key = h.hexdigest()
+        cache_key, _ = _cluster_cache_key_and_params(req, folders, model)
 
         cached = TopicClusterCache.get(conn, cache_key)
         folder_state = _scope_cache_stale_by_folders(conn, folders)
@@ -1529,7 +1525,7 @@ def mount_topic_cluster_routes(
 
         logger.info("[cluster_after] use_title_cache=%s force_title=%s", use_title_cache, force_title)
 
-        recursive = bool(req.recursive) if req.recursive is not None else False
+        recursive = req.include_subfolders
         logger.info("[cluster_after] recursive=%s", recursive)
 
         # Extract existing folder names for AI to consider reusing
