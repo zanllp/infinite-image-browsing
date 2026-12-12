@@ -43,6 +43,10 @@ onMounted(() => {
 const sync = useSettingSync()
 
 const showReleaseBadge = computed(() => Boolean(desktopUpdateVersion.value || hasNewRelease.value))
+const changelogUrl = computed(() => {
+  const file = global.lang.startsWith('zh') ? 'CHANGELOG-zh.md' : 'CHANGELOG.md'
+  return `https://github.com/zanllp/infinite-image-browsing/blob/main/${file}`
+})
 const helpModalOpen = ref(false)
 const FAQ_URL = 'https://github.com/zanllp/sd-webui-infinite-image-browsing/issues/90'
 const ISSUES_SEARCH_URL = 'https://github.com/zanllp/sd-webui-infinite-image-browsing/issues?q='
@@ -349,7 +353,7 @@ const modes = computed(() => {
         </a>
         <a v-else :href="releasesUrl" target="_blank" rel="noopener noreferrer" class="quick-action">Releases</a>
       </a-badge>
-      <a href="https://github.com/zanllp/sd-webui-infinite-image-browsing/blob/main/CHANGELOG.md" target="_blank"
+      <a :href="changelogUrl" target="_blank" rel="noopener noreferrer"
         class="quick-action">{{ $t('changlog') }}</a>
       <a href="#" class="quick-action" @click.prevent="helpModalOpen = true">{{ $t('helpFeedback') }}</a>
       <div class="quick-action" v-if="!isTauri">
