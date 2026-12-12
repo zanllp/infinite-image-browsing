@@ -200,7 +200,33 @@ ul.ant-dropdown-menu  {
   }
 }
 
-.fullscreen-lr-layout 
+.workspace-info-pinned {
+  --iib-workspace-radius: 16px;
+  --iib-workspace-outline: #1c29451a;
+
+  &.dark {
+    --iib-workspace-outline: #ffffff1a;
+  }
+
+  .ant-image-preview-mask {
+    border-radius: 0 var(--iib-workspace-radius) var(--iib-workspace-radius) 0;
+  }
+}
+
+.workspace-info-pinned .ant-modal-wrap.iib-video-modal {
+  right: var(--iib-lr-layout-container-offset);
+
+  .ant-modal {
+    top: 24px;
+    max-width: calc(100% - 32px);
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+}
+
+.fullscreen-lr-layout
 .ant-image-preview-root {
   .ant-image-preview-mask, .ant-image-preview-wrap {
     right: var(--iib-lr-layout-container-offset);

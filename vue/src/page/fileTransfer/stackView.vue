@@ -35,7 +35,7 @@ import 'multi-nprogress/nprogress.css'
 import { RecycleScroller } from '@/components/recycleScroller'
 import FileItem from '@/components/FileItem.vue'
 import GridCellLevelSlider from '@/components/gridCellLevelSlider.vue'
-import fullScreenContextMenu from './fullScreenContextMenu.vue'
+import { useInfoPanelSource } from '@/store/useInfoPanelStore'
 import BaseFileListInfo from '@/components/BaseFileListInfo.vue'
 import { copy2clipboardI18n, globalEvents } from '@/util'
 import { openFolder, flattenFolder } from '@/api'
@@ -98,6 +98,7 @@ const {
 const { onDrop, onFileDragStart, onFileDragEnd, onFileDropToFolder } = useFileTransfer()
 const { onFileItemClick, onContextMenuClick, showGenInfo, imageGenInfo, q } = useFileItemActions({ openNext })
 const { previewIdx, onPreviewVisibleChange, previewing, previewImgMove, canPreview, scrollToFileId,scrollToIndex } = usePreview()
+useInfoPanelSource(sortedFiles, previewIdx, previewing, onContextMenuClick)
 const tiktokStore = useTiktokStore()
 const { showMenuIdx } = useMobileOptimization()
 const { onClearAllSelected, onReverseSelect, onSelectAll } = useKeepMultiSelect()
@@ -473,8 +474,6 @@ onMounted(() => {
           @visible-change="onPreviewVisibleChange" />
       </div>
     </div>
-    <fullScreenContextMenu v-if="previewing && sortedFiles[previewIdx]" :file="sortedFiles[previewIdx]" :idx="previewIdx"
-      @context-menu-click="onContextMenuClick" />
     <BaseFileListInfo :file-num="sortedFiles.length" :selected-file-num="multiSelectedIdxs.length" />
   </ASpin>
 </template>
@@ -518,6 +517,29 @@ onMounted(() => {
 .container {
   background: var(--zp-secondary-background);
   height: var(--pane-max-height);
+}
+
+.has-info-panel .container {
+  display: flex;
+  flex-direction: column;
+
+  .location-bar, .actions {
+    flex-wrap: wrap;
+  }
+
+  .breadcrumb, .actions {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .location-act {
+    flex-shrink: 0;
+  }
+
+  .view {
+    flex: 1;
+    min-height: 0;
+  }
 }
 
 .location-bar {

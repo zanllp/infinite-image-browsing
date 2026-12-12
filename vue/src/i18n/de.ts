@@ -9,6 +9,10 @@ export const de: Partial<IIBI18nMap> = {
     download: 'Installationspaket von GitHub herunterladen',
     failed: 'Das Update ist fehlgeschlagen. Du kannst diese Version weiter verwenden.'
   },
+  pinToWorkspace: 'Im Arbeitsbereich anheften',
+  unpinFromWorkspace: 'Vom Arbeitsbereich lösen',
+  workspacePanelHint: 'Bild oder Video anklicken, um Details zu sehen. Mit Doppelklick öffnen.',
+  videoDuration: 'Dauer',
   blockVisibilitySettings: 'Panel-Einstellungen',
   blockName_actionBar: 'Aktionsschaltflächen',
   blockName_infoTags: 'Datei-Info-Tags',

@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { getImageGenerationInfo, getImageExif } from '@/api'
+import { aiChat, getImageGenerationInfo, getImageExif } from '@/api'
 import type { FileNodeInfo } from '@/api/files'
 import ExifBrowser from '@/components/ExifBrowser.vue'
 import DraggableImage from '@/components/DraggableImage.vue'
 import { useGlobalStore } from '@/store/useGlobalStore'
-import { useLocalStorage } from '@vueuse/core'
+import { useLocalStorage, useMouseInElement } from '@vueuse/core'
 import TransferFolderMenuItem from '@/page/fileTransfer/TransferFolderMenuItem.vue'
 import type { MenuInfo } from 'ant-design-vue/lib/menu/src/interface'
 import { debounce, throttle, last } from 'lodash-es'
-import { computed, watch, onMounted } from 'vue'
-import { ref } from 'vue'
-import { copy2clipboardI18n, useGlobalEventListen, type Dict } from '@/util'
+import { computed, watch, onMounted, ref, toRefs } from 'vue'
+import { copy2clipboardI18n, formatDuration, isVideoFile, toImageUrl, unescapeHtml, useGlobalEventListen, type Dict } from '@/util'
+import { getCachedVideoDuration, loadVideoDuration } from '@/util/videoDuration'
 import { useResizeAndDrag } from './useResize'
 import {
   DragOutlined,
@@ -22,23 +22,21 @@ import {
   SortAscendingOutlined,
   AppstoreOutlined,
   EditOutlined,
+  RightOutlined,
   SettingOutlined
 } from '@/icon'
 import { t } from '@/i18n'
-import { createReactiveQueue, unescapeHtml } from '@/util'
 import ContextMenu from '@/components/ContextMenu.vue'
 import { useWatchDocument } from 'vue3-ts-util'
 import { useTagStore } from '@/store/useTagStore'
 import { parse, withoutDerivedDuplicates } from '@/util/stable-diffusion-image-metadata'
-import { useFullscreenLayout } from '@/util/useFullscreenLayout'
-import { useMouseInElement } from '@vueuse/core'
+import type { useFullscreenLayout } from '@/util/useFullscreenLayout'
 import { closeImageFullscreenPreview } from '@/util/imagePreviewOperation'
 import { openAddNewTagModal, openEditPromptModal } from '@/components/functionalCallableComp'
 import { prefix } from '@/util/const'
 // @ts-ignore
 import * as Pinyin from 'jian-pinyin'
 import { Tag } from '@/api/db'
-import { aiChat } from '@/api'
 import { message } from 'ant-design-vue'
 import { basename, getMoveUpDest, normalize } from '@/util/path'
 
@@ -49,7 +47,10 @@ const el = ref<HTMLElement>()
 const props = defineProps<{
   file: FileNodeInfo
   idx: number
+  layout: ReturnType<typeof useFullscreenLayout>
+  pinned: boolean
 }>()
+const isVideo = computed(() => isVideoFile(props.file.name))
 const moveUpDest = computed(() => getMoveUpDest(props.file.fullpath, global.quickMovePaths))
 const moveUpName = computed(() => basename(moveUpDest.value) || moveUpDest.value)
 const moveToPaths = computed(() =>
@@ -57,7 +58,6 @@ const moveToPaths = computed(() =>
 )
 const selectedTag = computed(() => tagStore.tagMap.get(props.file.fullpath) ?? [])
 const currImgResolution = ref('')
-const q = createReactiveQueue()
 const imageGenInfo = ref('')
 const exifData = ref<Record<string, string>>({})
 const exifDataLoading = ref(false)
@@ -89,34 +89,42 @@ const emit = defineEmits<{
 
 const promptTabActivedKey = useLocalStorage('iib@fullScreenContextMenu.prompt-tab', 'structedData' as 'structedData' | 'sourceText' | 'exif')
 
-async function loadExifData() {
-  if (!props?.file?.fullpath) {
-    return
-  }
+const filePath = () => props.file.fullpath
+watch([filePath, promptTabActivedKey], async ([path, tab], _, onCleanup) => {
+  exifData.value = {}
+  exifDataLoading.value = false
+  if (tab !== 'exif' || isVideo.value) return
+  let active = true
+  onCleanup(() => { active = false })
   exifDataLoading.value = true
   try {
-    exifData.value = await getImageExif(props.file.fullpath)
+    const data = await getImageExif(path)
+    if (active) exifData.value = data
   } catch (error) {
     console.error('Failed to get EXIF data:', error)
   } finally {
-    exifDataLoading.value = false
+    if (active) exifDataLoading.value = false
+  }
+}, { immediate: true })
+
+let genInfoRequest = 0
+async function loadGenInfo(path: string) {
+  const request = ++genInfoRequest
+  try {
+    const info = await getImageGenerationInfo(path)
+    if (request === genInfoRequest) imageGenInfo.value = info
+  } catch (error) {
+    console.error('Failed to get generation info:', error)
   }
 }
 
 watch(
-  () => props?.file?.fullpath,
-  async (path) => {
-    if (!path) {
-      return
-    }
-    q.tasks.forEach((v) => v.cancel())
-    q.pushAction(() => getImageGenerationInfo(path)).res.then((v) => {
-      imageGenInfo.value = v
-    })
-    exifData.value = {}
-    if (promptTabActivedKey.value === 'exif') {
-      loadExifData()
-    }
+  filePath,
+  (path) => {
+    currImgResolution.value = ''
+    imageGenInfo.value = ''
+    loadGenInfo(path)
+    if (isVideo.value) void loadVideoDuration(props.file)
     // the grid only fetches tags for its viewable area, and it does not scroll while previewing,
     // so fetch them here for files navigated to with the arrow keys/buttons
     if (props.file.is_under_scanned_path) {
@@ -131,18 +139,6 @@ watch(
 useGlobalEventListen('tagsInvalidated', () => {
   if (props.file?.is_under_scanned_path) {
     tagStore.fetchImageTags([props.file.fullpath])
-  }
-})
-
-watch(promptTabActivedKey, async (tabKey) => {
-  if (tabKey === 'exif') {
-    loadExifData()
-  }
-})
-
-onMounted(() => {
-  if (promptTabActivedKey.value === 'exif' && props?.file?.fullpath) {
-    loadExifData()
   }
 })
 
@@ -161,8 +157,9 @@ if (state.value && (state.value.left < 0 || state.value.top < 0)) {
 }
 
 
-const { isLeftRightLayout, lrLayoutInfoPanelWidth, lrMenuAlwaysOn } = useFullscreenLayout()
-const lr = isLeftRightLayout
+const { enable, panelWidth: lrLayoutInfoPanelWidth, alwaysOn } = toRefs(props.layout)
+const lr = computed(() => props.pinned || enable.value)
+const lrMenuAlwaysOn = computed(() => props.pinned || alwaysOn.value)
 useResizeAndDrag(el, resizeHandle, dragHandle, {
   disbaled: lr,
   ...state.value,
@@ -280,18 +277,21 @@ function spanWrap (text: string) {
   return frags.join(global.showCommaInInfoPanel ? ',' : ' ')
 }
 
-useWatchDocument('load', e => {
-  const el = e.target as HTMLImageElement
-  if (el.className === 'ant-image-preview-img') {
+function readPreviewSize(el: HTMLImageElement | null) {
+  if (el?.className === 'ant-image-preview-img' && el.naturalWidth && el.getAttribute('src') === toImageUrl(props.file)) {
     currImgResolution.value = `${el.naturalWidth} x ${el.naturalHeight}`
   }
-}, { capture: true })
+}
+onMounted(() => readPreviewSize(document.querySelector('.ant-image-preview-img')))
+useWatchDocument('load', e => readPreviewSize(e.target as HTMLImageElement), { capture: true })
 
 const baseInfoTags = computed(() => {
   const tags: { val: string, name: string }[] = [{ name: t('fileSize'), val: props.file.size }]
   if (currImgResolution.value) {
     tags.push({ name: t('resolution'), val: currImgResolution.value })
   }
+  const duration = isVideo.value && getCachedVideoDuration(props.file)
+  if (duration) tags.push({ name: t('videoDuration'), val: formatDuration(duration) })
   return tags
 })
 
@@ -331,6 +331,22 @@ useWatchDocument('dblclick', e => {
 
 
 const showFullContent = computed(() => lr.value || state.value.expanded)
+const actionSettingsExpanded = ref(false)
+const actionSettings = computed(() => global.fullscreenMenuActionVisibility)
+const enabledActionCount = computed(() => Object.values(actionSettings.value).filter(Boolean).length)
+const visibleActions = computed(() => {
+  const settings = actionSettings.value
+  const hasPrompt = !!imageGenInfo.value
+  return {
+    ...settings,
+    copyPrompt: settings.copyPrompt && hasPrompt,
+    copyPositivePrompt: settings.copyPositivePrompt && hasPrompt,
+    aiAnalyzeTags: settings.aiAnalyzeTags && hasPrompt && !!global.conf?.all_custom_tags?.length
+  }
+})
+const showActionBar = computed(() => props.idx >= 0 && showFullContent.value &&
+  global.fullscreenMenuBlockVisibility.actionBar && Object.values(visibleActions.value).some(Boolean))
+
 const showFullPath = useLocalStorage(prefix + 'contextShowFullPath', false)
 const fileTagValue = computed(() => showFullPath.value ? props.file.fullpath : props.file.name)
 
@@ -385,6 +401,7 @@ const analyzeTagsWithAI = async () => {
   }
 
   analyzingTags.value = true
+  const path = filePath()
   try {
     const prompt = geninfoStruct.value.prompt
     const availableTags = global.conf.all_custom_tags.map(tag => tag.name).join(', ')
@@ -431,7 +448,8 @@ Please return only tag names, do not include any other content.`
 
     // 过滤掉已经添加到图像上的标签
     // getTags rejects when the tags are unknown, so a failed fetch cannot toggle set tags off
-    const existingTagIds = new Set((await tagStore.getTags(props.file.fullpath)).map((t: Tag) => t.id))
+    const existingTagIds = new Set((await tagStore.getTags(path)).map((t: Tag) => t.id))
+    if (path !== filePath()) return
     const tagsToAdd = matchedTags.filter((tag: Tag) => !existingTagIds.has(tag.id))
 
     if (tagsToAdd.length === 0) {
@@ -460,27 +478,20 @@ Please return only tag names, do not include any other content.`
 
 // 编辑提示词并重新加载
 const editPromptAndReload = async () => {
+  const path = filePath()
   await openEditPromptModal(props.file)
-  const path = props.file?.fullpath
-  if (path) {
-    q.tasks.forEach((v) => v.cancel())
-    q.pushAction(() => getImageGenerationInfo(path)).res.then((v) => {
-      imageGenInfo.value = v
-    })
-  }
+  if (filePath() === path) loadGenInfo(path)
 }
 
 </script>
 
 <template>
   <div ref="el" class="full-screen-menu" @wheel.capture.stop @keydown.capture="onKeydown"
-    :class="{ 'unset-size': !state.expanded, lr, 'always-on': lrMenuAlwaysOn, 'mouse-in': isInside }">
-
-    <div v-if="lr">
-    </div>
+    :class="{ 'unset-size': !state.expanded, lr, pinned, 'always-on': lrMenuAlwaysOn, 'mouse-in': isInside }">
 
     <div class="container">
       <div class="action-bar">
+        <slot />
         <div v-if="!lr" ref="dragHandle" class="icon" style="cursor: grab" :title="t('dragToMovePanel')">
           <DragOutlined />
         </div>
@@ -491,17 +502,32 @@ const editPromptAndReload = async () => {
           <FullscreenOutlined v-else />
         </div>
         <a-dropdown :get-popup-container="getParNode" trigger="click">
-          <div class="icon" style="cursor: pointer">
+          <div class="icon" style="cursor: pointer" :title="$t('blockVisibilitySettings')">
             <SettingOutlined />
           </div>
           <template #overlay>
             <div class="block-visibility-settings">
               <div class="settings-title">{{ $t('blockVisibilitySettings') }}</div>
-              <div class="settings-list">
-                <div class="settings-item" v-for="(_, key) in global.fullscreenMenuBlockVisibility" :key="key">
-                  <a-switch v-model:checked="global.fullscreenMenuBlockVisibility[key]" size="small" />
-                  <span class="settings-label">{{ $t(`blockName_${key}`) }}</span>
-                </div>
+              <div class="settings-list" @click.stop>
+                <template v-for="(_, key) in global.fullscreenMenuBlockVisibility" :key="key">
+                  <div class="settings-item">
+                    <a-switch v-model:checked="global.fullscreenMenuBlockVisibility[key]" size="small"
+                      :aria-label="$t(`blockName_${key}`)" />
+                    <button v-if="key === 'actionBar'" type="button" class="action-disclosure"
+                      :aria-expanded="actionSettingsExpanded" @click="actionSettingsExpanded = !actionSettingsExpanded">
+                      {{ $t('blockName_actionBar') }}
+                      <span class="action-count">{{ enabledActionCount }}/{{ Object.keys(actionSettings).length }}</span>
+                      <RightOutlined aria-hidden="true" :rotate="actionSettingsExpanded ? 90 : 0" />
+                    </button>
+                    <span v-else>{{ $t(`blockName_${key}`) }}</span>
+                  </div>
+                  <div v-if="key === 'actionBar' && actionSettingsExpanded" class="action-settings">
+                    <a-checkbox v-for="(_, action) in actionSettings" :key="action"
+                      v-model:checked="actionSettings[action]" :disabled="!global.fullscreenMenuBlockVisibility.actionBar">
+                      {{ $t(action) }}
+                    </a-checkbox>
+                  </div>
+                </template>
               </div>
             </div>
           </template>
@@ -510,7 +536,7 @@ const editPromptAndReload = async () => {
           :title="t('fullscreenview')" @click="requestFullscreen">
           <img :src="fullscreen" style="width: 21px;height: 21px;padding-bottom: 2px;" alt="">
         </div>
-        <a-dropdown :get-popup-container="getParNode">
+        <a-dropdown v-if="idx >= 0 && !pinned" :get-popup-container="getParNode">
           <div class="icon" style="cursor: pointer" v-if="!state.expanded">
             <ellipsis-outlined />
           </div>
@@ -520,9 +546,13 @@ const editPromptAndReload = async () => {
           </template>
         </a-dropdown>
         <div flex-placeholder v-if="showFullContent" />
-        <div block  v-if="showFullContent && global.fullscreenMenuBlockVisibility.actionBar" class="action-bar">
+        <div v-if="pinned && global.fullscreenMenuBlockVisibility.lrLayoutControl">
+          {{ $t('width') }}: <a-input-number v-model:value="lrLayoutInfoPanelWidth" style="width:64px"
+            :step="16" :min="128" :max="layout.maxPanelWidth" />
+        </div>
+        <div block v-if="showActionBar" class="action-bar">
 
-          <a-dropdown :trigger="['hover']" :get-popup-container="getParNode">
+          <a-dropdown v-if="visibleActions.openContextMenu" :trigger="['hover']" :get-popup-container="getParNode">
             <a-button>{{ t('openContextMenu') }}</a-button>
             <template #overlay>
               <a-menu @click="emit('contextMenuClick', $event, file, idx)">
@@ -573,30 +603,23 @@ const editPromptAndReload = async () => {
               </a-menu>
             </template>
           </a-dropdown>
-          <AButton @click="emit('contextMenuClick', { key: 'download' } as MenuInfo, props.file, props.idx)">{{
-            $t('download') }}</AButton>
-          <a-button @click="copy2clipboardI18n(imageGenInfo)" v-if="imageGenInfo">{{
-            $t('copyPrompt')
-          }}</a-button>
-          <a-button @click="copyPositivePrompt" v-if="imageGenInfo">{{
-            $t('copyPositivePrompt')
-          }}</a-button>
-          <a-button 
-            @click="analyzeTagsWithAI"
-            :loading="analyzingTags"
-            v-if="imageGenInfo && global.conf?.all_custom_tags?.length"
-          >
+          <a-button v-if="visibleActions.download"
+            @click="emit('contextMenuClick', { key: 'download' } as MenuInfo, props.file, props.idx)">
+            {{ $t('download') }}
+          </a-button>
+          <a-button v-if="visibleActions.copyPrompt" @click="copy2clipboardI18n(imageGenInfo)">
+            {{ $t('copyPrompt') }}
+          </a-button>
+          <a-button v-if="visibleActions.copyPositivePrompt" @click="copyPositivePrompt">
+            {{ $t('copyPositivePrompt') }}
+          </a-button>
+          <a-button v-if="visibleActions.aiAnalyzeTags" @click="analyzeTagsWithAI" :loading="analyzingTags">
             {{ $t('aiAnalyzeTags') }}
           </a-button>
-          <a-button 
-            @click="onTiktokViewClick" 
-            @touchstart.prevent="onTiktokViewClick"
-            type="default"
-          >
+          <a-button v-if="visibleActions.tiktokView" @click="onTiktokViewClick" @touchstart.prevent="onTiktokViewClick">
             {{ $t('tiktokView') }}
-          </a-button>         <a-button
-            @click="editPromptAndReload"
-          >
+          </a-button>
+          <a-button v-if="visibleActions.editPrompt" @click="editPromptAndReload">
             <template #icon><EditOutlined /></template>
             {{ $t('editPrompt') }}
           </a-button>
@@ -626,7 +649,7 @@ const editPromptAndReload = async () => {
             </span>
           </span>
         </div>
-        <div block class="tags-container" v-if="global.conf?.all_custom_tags && global.fullscreenMenuBlockVisibility.tagsContainer">
+        <div block class="tags-container" v-if="idx >= 0 && global.conf?.all_custom_tags && global.fullscreenMenuBlockVisibility.tagsContainer">
           <div class="sort-tag-switch" @click="tagA2ZClassify = !tagA2ZClassify">
             <SortAscendingOutlined v-if="!tagA2ZClassify" />
             <AppstoreOutlined v-else />
@@ -655,9 +678,9 @@ const editPromptAndReload = async () => {
             </div>
           </template>
         </div>
-        <div block class="lr-layout-control" v-if="global.fullscreenMenuBlockVisibility.lrLayoutControl">
+        <div block class="lr-layout-control" v-if="!pinned && global.fullscreenMenuBlockVisibility.lrLayoutControl">
           <div class="ctrl-item">
-            {{ $t('experimentalLRLayout') }}： <a-switch v-model:checked="lr" size="small" />
+            {{ $t('experimentalLRLayout') }}： <a-switch v-model:checked="enable" size="small" />
           </div>
           <template v-if="lr">
 
@@ -667,13 +690,13 @@ const editPromptAndReload = async () => {
             </div>
             <a-tooltip :title="$t('alwaysOnTooltipInfo')">
               <div class="ctrl-item">
-                {{ $t('alwaysOn') }}： <a-switch v-model:checked="lrMenuAlwaysOn" size="small" />
+                {{ $t('alwaysOn') }}： <a-switch v-model:checked="alwaysOn" size="small" />
               </div>
             </a-tooltip>
           </template>
         </div>
         <!-- 可拖拽的原图 -->
-        <DraggableImage block v-if="global.fullscreenMenuBlockVisibility.draggableImage" :file="file">
+        <DraggableImage block v-if="!isVideo && global.fullscreenMenuBlockVisibility.draggableImage" :file="file">
           <div class="custom-drag-trigger">
             <DragOutlined class="trigger-icon" />
             <span class="trigger-text">{{ $t('dragImageToTransfer') }}</span>
@@ -982,12 +1005,44 @@ const editPromptAndReload = async () => {
   bottom: 0 !important;
   left: 100vw !important;
   height: unset !important;
-  width: v-bind("lrLayoutInfoPanelWidth + 'px'") !important;
+  width: var(--iib-lr-layout-info-panel-width) !important;
   transition: left ease 0.3s;
 
   &.always-on,
   &.mouse-in {
-    left: v-bind("`calc(100vw - ${lrLayoutInfoPanelWidth}px)`") !important;
+    left: calc(100vw - var(--iib-lr-layout-info-panel-width)) !important;
+  }
+
+  &.pinned {
+    // On narrow panels the settings menu extends across the resize handle.
+    z-index: 1002;
+    transition: none;
+
+    .container > .action-bar {
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--iib-workspace-outline);
+    }
+
+    .action-bar[block] {
+      flex-basis: 100%;
+      margin-top: 6px;
+      max-height: 30vh;
+      overflow: auto;
+    }
+
+    .action-bar :deep(.ant-btn),
+    .action-bar :deep(.ant-input-number) {
+      border-radius: 8px;
+    }
+
+    .gen-info {
+      padding-top: 12px;
+    }
+
+    .gen-info code {
+      margin-right: 8px;
+    }
   }
 }
 .tag-alpha-item {
@@ -1079,38 +1134,72 @@ const editPromptAndReload = async () => {
 
 .block-visibility-settings {
   background: var(--zp-primary-background);
-  border-radius: 8px;
-  padding: 12px;
-  min-width: 200px;
+  color: var(--zp-primary);
+  font-size: 13px;
+  border-radius: 12px;
+  padding: 12px 14px 8px;
+  min-width: 224px;
   max-width: 300px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  border: 1px solid var(--zp-secondary);
+  border: 1px solid var(--zp-border);
 
   .settings-title {
     font-size: 14px;
-    font-weight: 600;
-    margin-bottom: 12px;
+    font-weight: bold;
+    margin-bottom: 4px;
     padding-bottom: 8px;
-    border-bottom: 1px solid var(--zp-secondary);
-    color: var(--zp-primary);
-  }
-
-  .settings-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    border-bottom: 1px solid var(--zp-secondary-variant-background);
   }
 
   .settings-item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 0;
+    min-height: 36px;
 
-    .settings-label {
-      flex: 1;
-      font-size: 13px;
-      color: var(--zp-primary);
+    .ant-switch {
+      margin-right: 10px;
+    }
+  }
+
+  .action-disclosure {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--zp-brand-primary);
+    }
+
+    .action-count {
+      margin-left: auto;
+      padding: 0 8px;
+      font-size: 12px;
+      opacity: 0.72;
+    }
+
+    .anticon {
+      font-size: 11px;
+    }
+  }
+
+  .action-settings {
+    padding: 4px 10px;
+    margin-bottom: 4px;
+    background: var(--zp-secondary-background);
+    border-radius: 8px;
+
+    .ant-checkbox-wrapper {
+      display: flex;
+      margin: 0;
+      padding: 5px 0;
+      font-size: inherit;
     }
   }
 }

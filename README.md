@@ -43,7 +43,7 @@ If you would like to support more software, please refer to: [parsers](https://g
 - Auto-tagging with custom rules.
 
 ### 🖼️ View Images/Videos & `Send To`
-- Supports viewing image generation information. Also supported in full-screen preview mode.
+- View generation details in full-screen preview or [pin the info panel to your workspace](#workspace-info-panel) to see them while browsing.
 - EXIF/metadata is integrated in full-screen preview with nested JSON navigation and highlighting.
 - Supports sending images to other tabs and third-party extensions such as ControlNet , openOutpaint.
 - Support full-screen preview and enable custom shortcut key operations while in full-screen preview mode.
@@ -215,6 +215,16 @@ During the first use, you need to click and wait for the index generation. For m
 Image search supports translation, see https://github.com/zanllp/sd-webui-infinite-image-browsing/issues/39 for more detail. Feel free to share files for other languages to facilitate everyone's use.
 <img width="1109" alt="image" src="https://github.com/zanllp/sd-webui-infinite-image-browsing/assets/25872019/62d1ffe3-2d1f-4449-803a-970273753855">
 <img width="620" alt="image" src="https://user-images.githubusercontent.com/25872019/234639759-2d270fe5-b24b-4542-b75a-a025ba78ec89.png">
+
+## Workspace info panel
+
+Open an image in full-screen preview and click the pin at the top of the info panel (**Pin to workspace**). The panel stays on the right when you close the preview. All tabs and split panes share it. TikTok-style view temporarily hides it.
+
+- **Click** an image or video to see its details. **Double-click** to preview it. Click the pin again to restore the default single-click preview.
+- Drag the handle on the left edge of the panel to resize it.
+- Click the gear and expand [**Action Buttons**](docs/imgs/workspace-panel-actions.jpg) in **Panel Settings** to choose which buttons to show. Switching off the whole group keeps your choices.
+
+<img width="800" alt="The pinned info panel shows the prompt and parameters for the selected image" src="docs/imgs/workspace-info-panel.jpg" />
 
 ## Full Screen Preview (Side-by-Side Layout)
 ![11](https://github.com/zanllp/sd-webui-infinite-image-browsing/assets/25872019/ee941bfc-0c1b-4777-91df-115435cc8542)

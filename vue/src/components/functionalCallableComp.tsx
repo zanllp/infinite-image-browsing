@@ -378,7 +378,7 @@ const openMediaModalImpl = (
       </div>
     ),
     maskClosable: true,
-    wrapClassName: 'hidden-antd-btns-modal'
+    wrapClassName: mediaType === 'video' ? 'hidden-antd-btns-modal iib-video-modal' : 'hidden-antd-btns-modal'
   })
 }
 
