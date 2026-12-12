@@ -2,6 +2,13 @@
 # English
 
 ## Next
+### ✨ Pin the info panel to the workspace
+Click **Pin to workspace** in full-screen preview to keep the info panel on the right as you browse across tabs and split panes ([#1052](https://github.com/zanllp/infinite-image-browsing/issues/1052)).
+- While pinned, click an image or video to see its details and double-click to preview it. Pinning is off by default.
+- Drag the divider to resize the panel. In **Panel Settings**, expand [Action Buttons](docs/imgs/workspace-panel-actions.jpg) to choose which buttons to show. Turning the group off and back on keeps your choices.
+
+<img width="800" alt="Selected image and its generation details in the pinned panel" src="docs/imgs/workspace-info-panel.jpg" />
+
 ### ✨ ComfyUI: parameters read from the workflow graph
 ComfyUI images are now parsed by walking the workflow graph stored in the image, so seed, CFG scale, scheduler, clip skip, image size and values that pass through other nodes are read as well. Details in [ComfyUI Graph Walk](docs/comfyui-graph-walk.md).
 - Prompts that come through a text node the parser does not know are empty, not guessed.
@@ -980,6 +987,13 @@ Triggered under the same circumstances as above, there will be a button to updat
 # 中文
 
 ## Next
+### ✨ 将信息面板固定到工作区
+在全屏预览中点击图钉「固定到工作区」，关闭预览后仍可在右侧查看文件信息。切换标签页或分屏时，面板会保留在原位（[#1052](https://github.com/zanllp/infinite-image-browsing/issues/1052)）。
+- 固定后，单击图片或视频查看信息，双击打开预览。默认不固定，仍然单击预览。
+- 拖动分隔条即可调整面板宽度。在「面板设置」中展开「[操作按钮](docs/imgs/workspace-panel-actions.jpg)」，可逐个选择要显示的按钮。关闭再打开总开关，之前的选择仍然有效。
+
+<img width="800" alt="选中的图片及右侧固定面板中的生成信息" src="docs/imgs/workspace-info-panel.jpg" />
+
 ### ✨ ComfyUI：从工作流图读取参数
 ComfyUI 图片现在通过遍历图片中保存的工作流图来解析，因此种子、CFG、调度器、Clip skip、图片尺寸以及经过其他节点的值也会读取。详见 [ComfyUI 图遍历解析](docs/comfyui-graph-walk-zh.md)。
 - 经过解析器不认识的文本节点的提示词为空，而不是猜测。

@@ -222,7 +222,9 @@ Open an image in full-screen preview and click the pin at the top of the info pa
 
 - **Click** an image or video to see its details. **Double-click** to preview it. Click the pin again to restore the default single-click preview.
 - Drag the handle on the left edge of the panel to resize it.
-- Click the gear and expand **Action Buttons** in **Panel Settings** to choose which buttons to show. Switching off the whole group keeps your choices.
+- Click the gear and expand [**Action Buttons**](docs/imgs/workspace-panel-actions.jpg) in **Panel Settings** to choose which buttons to show. Switching off the whole group keeps your choices.
+
+<img width="800" alt="The pinned info panel shows the prompt and parameters for the selected image" src="docs/imgs/workspace-info-panel.jpg" />
 
 ## Full Screen Preview (Side-by-Side Layout)
 ![11](https://github.com/zanllp/sd-webui-infinite-image-browsing/assets/25872019/ee941bfc-0c1b-4777-91df-115435cc8542)

@@ -207,7 +207,9 @@ IIB 可以与 Claude Code、Cursor 和 OpenClaw 等 AI 助手一起使用。详�
 
 - **单击**图片或视频，在右侧查看它的信息；**双击**打开预览。再次点击图钉可取消固定，恢复默认的单击预览。
 - 拖动两个分区之间的把手，调整面板宽度。
-- 点击齿轮，在「面板设置」中展开「操作按钮」，勾选要显示的按钮。关闭总开关后，IIB 仍会记住你的选择。
+- 点击齿轮，在「面板设置」中展开「[操作按钮](docs/imgs/workspace-panel-actions.jpg)」，勾选要显示的按钮。关闭总开关后，IIB 仍会记住你的选择。
+
+<img width="800" alt="右侧固定面板显示所选图片的提示词和生成参数" src="docs/imgs/workspace-info-panel.jpg" />
 
 ## 全屏预览 (并排布局)
 ![11](https://github.com/zanllp/sd-webui-infinite-image-browsing/assets/25872019/ee941bfc-0c1b-4777-91df-115435cc8542)
