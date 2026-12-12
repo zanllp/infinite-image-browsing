@@ -15,6 +15,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 _TMP_ROOT = os.path.join(tempfile.gettempdir(), "iib_api_path_trust")
@@ -93,6 +94,24 @@ class PathTrustTest(unittest.TestCase):
         self._ac.stop()
         iib_api.mem["all_scanned_paths"] = self._saved_paths
 
+    @patch.dict(os.environ, IIB_ACCESS_CONTROL_ALLOWED_PATHS="")
+    def test_unsaved_webui_output_directory(self):
+        # Forge can store only overrides in opts.data after a settings reset.
+        opts = SimpleNamespace(
+            data={"outdir_samples": ""},
+            outdir_img2img_samples=self.scan,
+            outdir_samples=self.workdir,
+        )
+        sibling = os.path.join(self.workdir, "sca")
+        iib_api.mem["all_scanned_paths"] = []
+        with patch.dict("sys.modules", {"modules.shared": SimpleNamespace(opts=opts)}):
+            r = _client.post(API + "/check_path_exists", json={"paths": [self.scan, sibling]})
+            self.assertEqual(r.json(), {self.scan: True, sibling: False})
+            listing = _client.get(API + "/files", params={"folder_path": self.scan})
+            self.assertEqual(listing.status_code, 200)
+            self.assertEqual([f["name"] for f in listing.json()["files"]], ["clip.txt"])
+        self.assertEqual(opts.data, {"outdir_samples": ""})
+
     def test_file_endpoint_rejects_prefix_sibling(self):
         r = _client.get(API + "/file", params={"path": os.path.join(self.workdir, "sca"), "t": "1"})
         self.assertEqual(r.status_code, 403)
@@ -123,7 +142,8 @@ class PathTrustTest(unittest.TestCase):
 
     def test_scanned_root_accepts_files_below(self):
         saved = iib_api.mem["all_scanned_paths"]
-        iib_api.mem["all_scanned_paths"] = [os.path.abspath(os.sep)]
+        # On Windows the temp directory may be on a different drive than cwd.
+        iib_api.mem["all_scanned_paths"] = [os.path.splitdrive(self.workdir)[0] + os.sep]
         try:
             r = _client.get(API + "/file", params={"path": os.path.join(self.workdir, "sca"), "t": "1"})
         finally:
