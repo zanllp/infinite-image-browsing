@@ -1,13 +1,10 @@
-  
-> ✨ 同一作者的新应用：[SpindleStudio](https://github.com/zanllp/SpindleStudio)——Threads 式并发生图工作台，生成的图片自带 SD WebUI 兼容元数据，IIB 开箱即可索引。
-
 # 无边图像浏览
 
+<img src="vue/src-tauri/icons/128x128@2x.png" alt="IIB 图标" width="128" height="128" align="right" />
 
-[查看近期更新](./CHANGELOG-zh.md)
+[English](./README.md) · [查看近期更新](./CHANGELOG-zh.md) · [安装/运行](#安装运行)
 
-[安装/运行](#安装运行)
-
+> ✨ 同一作者的新应用：[SpindleStudio](https://github.com/zanllp/SpindleStudio)——Threads 式并发生图工作台，生成的图片自带 SD WebUI 兼容元数据，IIB 开箱即可索引。
 
 ## 主要特性
 

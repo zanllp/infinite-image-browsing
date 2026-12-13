@@ -549,9 +549,9 @@ watch(
           <span class="icon">🧠</span>
           <span>{{ $t('topicSearchTitleExperimental') }}</span>
         </div>
-        <a-tag v-if="result" color="blue">共 {{ result.count }} 张</a-tag>
-        <a-tag v-if="result" color="geekblue">主题 {{ result.clusters.length }}</a-tag>
-        <a-tag v-if="result" color="default">噪声 {{ result.noise.length }}</a-tag>
+        <a-tag v-if="result" color="blue">{{ $t('topicSearchImageCount', result.count) }}</a-tag>
+        <a-tag v-if="result" color="geekblue">{{ $t('topicSearchTopicCount', [result.clusters.length]) }}</a-tag>
+        <a-tag v-if="result" color="default">{{ $t('topicSearchNoiseCount', [result.noise.length]) }}</a-tag>
       </div>
       <div class="right">
         <a-button @click="scopeOpen = true">
@@ -722,13 +722,13 @@ watch(
 
     <!-- View Switcher -->
     <div style="margin : 10px 0; display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 13px; color: #666;">View:</span>
+      <span style="font-size: 13px; color: #666;">{{ $t('topicSearchViewLabel') }}</span>
       <a-switch
         v-model:checked="activeTab"
         :checked-value="'graph'"
         :un-checked-value="'clusters'"
-        checked-children="Tag Graph"
-        un-checked-children="Clusters"
+        :checked-children="$t('topicSearchViewTagGraph')"
+        :un-checked-children="$t('topicSearchViewClusters')"
       />
     </div>
 
