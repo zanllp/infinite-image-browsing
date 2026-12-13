@@ -22,11 +22,11 @@ const draggingLevel = ref<number | null>(null)
 
 const displayLevel = computed(() => draggingLevel.value ?? nearestGridCellLevelIndex(props.value))
 
-const onDrag = (value?: number) => {
+const onDrag = (value?: number | [number, number]) => {
   draggingLevel.value = Number(value ?? 0)
 }
 
-const onRelease = (value?: number) => {
+const onRelease = (value?: number | [number, number]) => {
   draggingLevel.value = null
   emit('update:value', gridCellWidthLevels[Number(value ?? 0)])
 }

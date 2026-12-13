@@ -212,7 +212,7 @@ defineExpose({
     <ATextarea v-else  :auto-size="{ maxRows: 8 }" v-model:value="stringInput" :placeholder="t('stringValuePlaceholder')" class="kv-input kv-value" />
 
     <a-select :value="mode" size="small" class="mode-selector"
-      :getPopupContainer="(trigger: any) => trigger.parentNode as HTMLDivElement" @update:value="handleModeChange"
+      :getPopupContainer="(trigger: any) => trigger.parentNode as HTMLDivElement" @update:value="(v: unknown) => handleModeChange(v as 'str' | 'json')"
       style="width: 80px">
       <a-select-option value="str">{{ t('stringMode') }}</a-select-option>
       <a-select-option value="json">{{ t('jsonMode') }}</a-select-option>
