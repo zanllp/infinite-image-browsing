@@ -141,14 +141,17 @@ const qLoading = ref(false)
 const qResult = ref<PromptSearchResp | null>(null)
 
 // Tab control; the chosen view is remembered like the other switches of the
-// page. It only applies while a result is there: without one the clusters
-// view shows (spinner or guide), never the graph's error box.
+// page. It only applies while the result has topics: the tag graph needs
+// clusters (the backend answers 400 without them), and a result without
+// clusters is still a valid result (all its images are noise). Without
+// topics the clusters view shows the guide, never the graph's error box.
 const _ACTIVE_TAB_LS_KEY = 'iib_topic_search_active_tab_v1'
 const activeTab = useLocalStorage<'clusters' | 'graph'>(_ACTIVE_TAB_LS_KEY, 'clusters')
-const displayedTab = computed(() => (result.value ? activeTab.value : 'clusters'))
-// The switcher shows the displayed view, not the remembered one: without a
-// result it stays locked on clusters. A switch only happens with a result
-// and writes the chosen view; the remembered choice stays stored.
+const hasClusters = computed(() => (result.value?.clusters.length ?? 0) > 0)
+const displayedTab = computed(() => (hasClusters.value ? activeTab.value : 'clusters'))
+// The switcher shows the displayed view, not the remembered one: without
+// topics it stays locked on clusters. A switch only happens with topics and
+// writes the chosen view; the remembered choice stays stored.
 const onViewChange = (e: RadioChangeEvent) => {
   activeTab.value = e.target.value as 'clusters' | 'graph'
 }
@@ -592,7 +595,7 @@ watch(
             <template #icon><InfoCircleOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-radio-group :value="displayedTab" button-style="solid" :disabled="!result" @change="onViewChange">
+        <a-radio-group :value="displayedTab" button-style="solid" :disabled="!hasClusters" @change="onViewChange">
           <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
           <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
         </a-radio-group>
