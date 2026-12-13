@@ -1,1 +1,0 @@
-import{b_ as i,bK as t,eq as f,bO as n}from"./index-fc23a9a7.js";function u(e,s,r){if(!i(r))return!1;var a=typeof s;return(a=="number"?t(r)&&f(s,r.length):a=="string"&&s in r)?n(r[s],e):!1}export{u as i};

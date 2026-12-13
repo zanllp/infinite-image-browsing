@@ -13,15 +13,15 @@ Promise.resolve().then(async () => {
     <link rel="icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Infinite Image Browsing</title>
-    <script type="module" crossorigin src="/infinite_image_browsing/fe-static/assets/index-fc23a9a7.js"></script>
-    <link rel="stylesheet" href="/infinite_image_browsing/fe-static/assets/index-bc06566e.css">
+    <script type="module" crossorigin src="/infinite_image_browsing/fe-static/assets/index-BGLsWV22.js"></script>
+    <link rel="modulepreload" crossorigin href="/infinite_image_browsing/fe-static/assets/rolldown-runtime-BLXQ4ufn.js">
+    <link rel="stylesheet" crossorigin href="/infinite_image_browsing/fe-static/assets/index-D0amFy94.css">
   </head>
 
   <body>
     <div id="zanllp_dev_gradio_fe">
       It seems to have failed to load. You can try refreshing the page. <br> If that doesn't work, click on <a href="https://github.com/zanllp/sd-webui-infinite-image-browsing/issues/90" target="_blank" >FAQ</a> for help</div>
     </div>
-    
   </body>
 </html>
 `.replace(/\/infinite_image_browsing/g, (window.location.pathname + '/infinite_image_browsing').replace(/\/\//g, '/'))
