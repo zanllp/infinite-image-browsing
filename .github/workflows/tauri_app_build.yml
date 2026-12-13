@@ -9,12 +9,12 @@ on:
         default: build
       draft_tag:
         type: string
-        default: v1.12.1
+        default: v1.13.0
       artifact_run_id:
         type: string
       baseline_tag:
         type: string
-        default: v1.12.0
+        default: v1.12.1
   push:
     branches:    
       - 'releases/**'
