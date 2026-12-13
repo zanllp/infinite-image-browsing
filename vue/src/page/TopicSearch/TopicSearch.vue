@@ -22,7 +22,9 @@ import TagRelationGraph from './TagRelationGraph.vue'
 import {
   TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE,
   TOPIC_SEARCH_FALLBACK_THRESHOLD,
+  createCacheQueryGuard,
   createDebouncedSave,
+  createScheduledCachedReload,
   parseTopicSearchMinClusterSize,
   parseTopicSearchThreshold,
   resolveTopicSearchParams,
@@ -221,7 +223,21 @@ const paramDefaults = ref({
 const _paramsInitDone = ref(false)
 let _lastSavedParamsSig = ''
 let _lastCachedParamsSig = ''
-let _paramsCacheTimer: any = null
+// Values of the running cache query; scheduleCachedReload drops a running
+// query only when the values changed since it started (the initial query for
+// remembered values must survive the watcher that fires for those values).
+let _runningCachedSig = ''
+// Only the newest cache query's answer is adopted (review finding 2).
+const _cacheGuard = createCacheQueryGuard()
+
+// Drops a running cache query and ends its loading state (second review
+// findings 1 and 2). refresh() and every value change use it: the late answer
+// for abandoned values must not be adopted, and a query invalidated while
+// open must not leave the spinner running.
+const invalidateCachedQuery = () => {
+  _cacheGuard.invalidate()
+  cacheLoading.value = false
+}
 
 // An emptied input falls back to the current defaults (environment or hardcoded).
 const effectiveThreshold = computed(
@@ -285,17 +301,20 @@ const scheduleSaveParams = () => {
 }
 
 // After a value change, re-check the cache for the new values; clustering
-// itself only runs on the Refresh button.
+// itself only runs on the Refresh button. The scheduling logic (cancel timer,
+// drop the running query, compare signatures) lives in
+// createScheduledCachedReload so the races of the review findings are testable.
+const _paramsCacheReload = createScheduledCachedReload({
+  getSignature: () => JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value]),
+  getLastCachedSig: () => _lastCachedParamsSig,
+  getRunningSig: () => _runningCachedSig,
+  load: () => loadCached(),
+  onInvalidate: invalidateCachedQuery
+})
+
 const scheduleCachedReload = () => {
   if (!_paramsInitDone.value) return
-  // Same order as the save: cancel first, then compare, so returning to the
-  // last queried value does not leave a stale query behind.
-  if (_paramsCacheTimer) clearTimeout(_paramsCacheTimer)
-  const sig = JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value])
-  if (sig === _lastCachedParamsSig) return
-  _paramsCacheTimer = setTimeout(() => {
-    void loadCached()
-  }, 500)
+  _paramsCacheReload.schedule()
 }
 
 const resetParamsToDefaults = () => {
@@ -335,7 +354,9 @@ const pollJob = async () => {
 const loadCached = async () => {
   if (!scopeCount.value) return
   // best-effort: do not block entering the page
+  const seq = _cacheGuard.start()
   const sig = JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value])
+  _runningCachedSig = sig
   cacheLoading.value = true
   try {
     const cached = await getClusterIibOutputCached({
@@ -344,6 +365,9 @@ const loadCached = async () => {
       lang: g.lang,
       folder_paths: scopeFolders.value
     })
+    // Only the newest query counts; a late answer for other values is dropped
+    // (review finding 2).
+    if (!_cacheGuard.isLatest(seq)) return
     _lastCachedParamsSig = sig
     cacheInfo.value = cached
     if (cached.cache_hit && cached.result) {
@@ -352,7 +376,7 @@ const loadCached = async () => {
   } catch (e) {
     // ignore
   } finally {
-    cacheLoading.value = false
+    if (_cacheGuard.isLatest(seq)) cacheLoading.value = false
   }
 }
 
@@ -363,6 +387,9 @@ const refresh = async () => {
     scopeOpen.value = true
     return
   }
+  // A pending cache answer must not overwrite the fresh job result, and its
+  // loading state must not hang.
+  invalidateCachedQuery()
   stopJobPoll()
   loading.value = true
   job.value = null

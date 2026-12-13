@@ -15,7 +15,8 @@ const source = ts.transpileModule(
 ).outputText
 const mod = { exports: {} }
 runInNewContext(source, { exports: mod.exports })
-const { resolveTopicSearchParams, topicSearchResultParamsDiffer, createDebouncedSave } = mod.exports
+const { resolveTopicSearchParams, topicSearchResultParamsDiffer, createDebouncedSave, createCacheQueryGuard, createScheduledCachedReload } =
+  mod.exports
 
 // Objects created inside the VM context have another realm's prototype, which
 // deepStrictEqual rejects; spread them into host objects before comparing.
@@ -172,4 +173,215 @@ test('the save timer stores the values it was created with, not later ones', asy
   await t.flush()
   assert.deepEqual(state.saved, [{ threshold: 0.89, minClusterSize: 2 }])
   assert.equal(state.lastSavedSig, JSON.stringify([0.89, 2]))
+})
+
+// Review finding 2: only the newest cache query's answer may be adopted.
+test('a late cache answer after a newer query is dropped', () => {
+  const guard = createCacheQueryGuard()
+  const seqOld = guard.start() // query for the old values
+  const seqNew = guard.start() // query for the new values starts later
+  assert.equal(guard.isLatest(seqOld), false)
+  assert.equal(guard.isLatest(seqNew), true)
+})
+
+test('invalidate drops pending answers; a query started after it is latest again', () => {
+  const guard = createCacheQueryGuard()
+  const seq = guard.start()
+  guard.invalidate() // e.g. refresh() started a clustering job
+  assert.equal(guard.isLatest(seq), false)
+  const seq2 = guard.start()
+  assert.equal(guard.isLatest(seq2), true)
+})
+
+// Second review findings 1 and 2: a value change drops the running cache
+// query and ends its loading state before the signature comparison decides
+// about a new check — but only while its values are no longer the current
+// ones (a live check found that dropping them unconditionally also kills the
+// initial query: the watcher fires for the remembered values the page just
+// loaded, their signature equals the running query's, and no new check starts).
+// The fake load mirrors loadCached(): it registers a query number, remembers
+// the query values, adopts an answer only while it is the newest, and clears
+// the loading state only for the newest query. The fake onInvalidate mirrors
+// the component's helper that refresh() and the schedule call.
+const cacheState = (sig) => ({
+  guard: createCacheQueryGuard(),
+  currentSig: sig,
+  lastCachedSig: sig,
+  displayedSig: sig,
+  runningSig: '',
+  cacheLoading: false,
+  queries: 0,
+  running: []
+})
+
+const makeCacheReload = (t, state) => {
+  // Mirrors loadCached(): starts a query for the current values. The initial
+  // query when the page opens is started directly (not through the factory)
+  // and uses the same path.
+  const startQuery = () => {
+    state.queries += 1
+    const seq = state.guard.start()
+    const sig = state.currentSig
+    state.runningSig = sig
+    state.cacheLoading = true
+    state.running.push({
+      seq,
+      answer: (hit) => {
+        // loadCached() adopts only the newest query's answer; its finally
+        // clears the loading state only for the newest query.
+        if (!state.guard.isLatest(seq)) return
+        state.lastCachedSig = sig
+        state.cacheLoading = false
+        if (hit) state.displayedSig = sig
+      }
+    })
+  }
+  const reload = createScheduledCachedReload({
+    getSignature: () => state.currentSig,
+    getLastCachedSig: () => state.lastCachedSig,
+    getRunningSig: () => state.runningSig,
+    load: startQuery,
+    onInvalidate: () => {
+      state.guard.invalidate()
+      state.cacheLoading = false
+    },
+    setTimer: t.setTimer,
+    clearTimer: t.clearTimer
+  })
+  return Object.assign(reload, { startQuery })
+}
+
+test('returning to the displayed values drops the running query instead of adopting its late answer', async () => {
+  const t = fakeTimers()
+  const sig = (th) => JSON.stringify([th, 2])
+  const state = cacheState(sig(0.9))
+  const reload = makeCacheReload(t, state)
+
+  state.currentSig = sig(0.91)
+  reload.schedule() // check for 0.91 pending
+  assert.equal(t.hasPending(), true)
+  await t.flush() // timer fired: the query for 0.91 is running
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, true)
+
+  // Maintainer's flow: back to the displayed values while the query runs.
+  state.currentSig = sig(0.9)
+  reload.schedule()
+  // No new check starts (the displayed values were the last cached ones), the
+  // running query is dropped and its loading state ends.
+  assert.equal(t.hasPending(), false)
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, false)
+
+  // The late answer for 0.91 is not adopted: cards and field stay 0.9.
+  state.running[0].answer(true)
+  assert.equal(state.lastCachedSig, sig(0.9))
+  assert.equal(state.displayedSig, sig(0.9))
+})
+
+test('a value change while a query is running ends its loading state', async () => {
+  const t = fakeTimers()
+  const sig = (th) => JSON.stringify([th, 2])
+  const state = cacheState(sig(0.9))
+  const reload = makeCacheReload(t, state)
+
+  state.currentSig = sig(0.91)
+  reload.schedule()
+  await t.flush() // the query for 0.91 is running
+  assert.equal(state.cacheLoading, true)
+
+  // Another value change drops the running query immediately: the loading
+  // state ends before the new check starts.
+  state.currentSig = sig(0.92)
+  reload.schedule()
+  assert.equal(state.cacheLoading, false)
+  assert.equal(t.hasPending(), true) // check for 0.92 pending
+  await t.flush()
+  assert.equal(state.queries, 2)
+
+  // The late answer for 0.91 is dropped, the one for 0.92 is adopted.
+  state.running[0].answer(true)
+  assert.equal(state.displayedSig, sig(0.9))
+  state.running[1].answer(true)
+  assert.equal(state.displayedSig, sig(0.92))
+  assert.equal(state.cacheLoading, false)
+})
+
+test('a new value starts a check after the delay and its answer is adopted', async () => {
+  const t = fakeTimers()
+  const sig = (th) => JSON.stringify([th, 2])
+  const state = cacheState(sig(0.9))
+  const reload = makeCacheReload(t, state)
+
+  state.currentSig = sig(0.89)
+  reload.schedule()
+  assert.equal(t.hasPending(), true)
+  assert.equal(state.queries, 0) // nothing runs before the delay
+  await t.flush()
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, true)
+
+  state.running[0].answer(true)
+  assert.equal(state.lastCachedSig, sig(0.89))
+  assert.equal(state.displayedSig, sig(0.89))
+  assert.equal(state.cacheLoading, false)
+
+  // The values are cached now: another schedule starts no new check.
+  reload.schedule()
+  assert.equal(t.hasPending(), false)
+  assert.equal(state.queries, 1)
+})
+
+test('a pending check is cancelled when the values return before it starts', async () => {
+  const t = fakeTimers()
+  const sig = (th) => JSON.stringify([th, 2])
+  const state = cacheState(sig(0.9))
+  const reload = makeCacheReload(t, state)
+
+  state.currentSig = sig(0.91)
+  reload.schedule() // check for 0.91 pending
+  // Back to the displayed values before the check starts: the pending timer
+  // is cancelled, so no check runs for the abandoned values.
+  state.currentSig = sig(0.9)
+  reload.schedule()
+  assert.equal(t.hasPending(), false)
+  await t.flush()
+  assert.equal(state.queries, 0)
+
+  // A later change starts its check again.
+  state.currentSig = sig(0.92)
+  reload.schedule()
+  await t.flush()
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, true)
+})
+
+test('the initial query for remembered values survives a watcher-triggered schedule', async () => {
+  const t = fakeTimers()
+  const sig = (th) => JSON.stringify([th, 2])
+  const state = cacheState(sig(0.9))
+  const reload = makeCacheReload(t, state)
+
+  // Opening the page with remembered values 0.89: loadParamsFromBackend sets
+  // values and last cached signature; loadCached() starts query 1 directly
+  // for them. The values differ from the hardcoded defaults, so the watcher
+  // fires a microtask later and calls schedule().
+  state.currentSig = sig(0.89)
+  state.lastCachedSig = sig(0.89)
+  state.displayedSig = '' // no result displayed yet
+  reload.startQuery()
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, true)
+
+  // The schedule must not drop the running query: its values are the current
+  // ones, and they are the last cached ones — no new check, loading continues.
+  reload.schedule()
+  assert.equal(t.hasPending(), false)
+  assert.equal(state.queries, 1)
+  assert.equal(state.cacheLoading, true)
+
+  // Its answer is adopted: the cached result shows, the spinner ends.
+  state.running[0].answer(true)
+  assert.equal(state.displayedSig, sig(0.89))
+  assert.equal(state.cacheLoading, false)
 })

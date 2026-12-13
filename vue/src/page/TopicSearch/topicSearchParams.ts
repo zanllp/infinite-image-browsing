@@ -98,6 +98,86 @@ export const createDebouncedSave = <T>(opts: DebouncedSaveOptions<T>) => {
   return { schedule }
 }
 
+// Cache query guard (review finding 2): every loadCached() call gets a running
+// number and only the newest query's answer may be adopted, so a late answer
+// for old values cannot overwrite the result for the current ones. refresh()
+// calls invalidate() so a pending cache answer cannot overwrite a fresh job
+// result either.
+export interface CacheQueryGuard {
+  start: () => number
+  isLatest: (seq: number) => boolean
+  invalidate: () => void
+}
+
+export const createCacheQueryGuard = (): CacheQueryGuard => {
+  let latest = 0
+  return {
+    start: () => (latest += 1),
+    isLatest: (seq: number) => seq === latest,
+    invalidate: () => {
+      latest += 1
+    }
+  }
+}
+
+// Cache re-check scheduling after a value change (second review findings 1
+// and 2): every schedule call cancels the pending timer first, then drops a
+// running query and ends its loading state — but only when its values are no
+// longer the current ones — and only then compares with the last cached
+// signature. The invalidation matters when the values return to the displayed
+// result's: the comparison skips the new check, but a query still running for
+// the abandoned values would otherwise be adopted as the newest (finding 1);
+// and invalidating a running query without ending its loading state would
+// hang the spinner (finding 2). A query for exactly the current values stays:
+// the initial query started while the page loads remembered values, for which
+// the watcher fires. The timers are injectable like in createDebouncedSave so
+// the races are testable without waiting.
+export interface ScheduledCachedReloadOptions {
+  getSignature: () => string
+  getLastCachedSig: () => string
+  // Signature of the running cache query ("" when none runs); the schedule
+  // drops a running query only while it differs from the current signature.
+  getRunningSig: () => string
+  load: () => void | Promise<unknown>
+  // Drops the running query (cache guard) and ends its loading state.
+  onInvalidate: () => void
+  delayMs?: number
+  setTimer?: (fn: () => void, delayMs: number) => unknown
+  clearTimer?: (handle: unknown) => void
+}
+
+export const createScheduledCachedReload = (opts: ScheduledCachedReloadOptions) => {
+  const setT = opts.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
+  const clearT =
+    opts.clearTimer ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  let timer: unknown = null
+
+  const schedule = () => {
+    // 1. Cancel a pending check first, so only the newest values are checked.
+    if (timer !== null) {
+      clearT(timer)
+      timer = null
+    }
+    // 2. Drop a running query and end its loading state before the comparison
+    //    below can skip the schedule for unchanged signatures — but only when
+    //    its values are no longer the current ones (second review findings 1
+    //    and 2). A query for exactly the current values stays: the initial
+    //    query runs for the remembered values while the watcher fires for
+    //    those very values.
+    const sig = opts.getSignature()
+    if (sig !== opts.getRunningSig()) opts.onInvalidate()
+    // 3. Only then skip when the current values were already checked.
+    if (sig === opts.getLastCachedSig()) return
+    // The timer checks whatever values are current when it fires.
+    timer = setT(() => {
+      timer = null
+      void opts.load()
+    }, opts.delayMs ?? 500)
+  }
+
+  return { schedule }
+}
+
 // True when the displayed result was computed with different parameters than
 // currently selected (the result carries threshold / min_cluster_size).
 // Unparseable values count as differing so the update hint shows instead of
