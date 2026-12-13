@@ -16,7 +16,9 @@ import { useGlobalStore } from '@/store/useGlobalStore'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { uniqueId } from 'lodash-es'
 import { message } from 'ant-design-vue'
+import type { RadioChangeEvent } from 'ant-design-vue'
 import { isTauri } from '@/util/env'
+import { InfoCircleOutlined } from '@/icon'
 import { useLocalStorage } from '@vueuse/core'
 import TagRelationGraph from './TagRelationGraph.vue'
 import {
@@ -54,8 +56,23 @@ const embeddingBuilt = ref(false)  // Track if embeddings are already built
 const _REQS_LS_KEY = 'iib_topic_search_hide_requirements_v1'
 // true = show requirements; false = hidden
 const showRequirements = useLocalStorage<boolean>(_REQS_LS_KEY, true)
+// The box shows on its own only on the first visit: loading finished, no
+// result loaded yet and it was not closed. While loading it stays closed,
+// like the quick-start guide, so it does not flash on every open and the
+// layout does not jump. The info button in the toolbar brings it back.
+const requirementsOpen = ref(false)
+const showRequirementsBox = computed(
+  () => requirementsOpen.value || (showRequirements.value && !initialLoading.value && !cacheLoading.value && !result.value)
+)
 const hideRequirements = () => {
   showRequirements.value = false
+  requirementsOpen.value = false
+}
+// The info button: with the box open it closes it like the close cross,
+// closed it opens it.
+const toggleRequirements = () => {
+  if (showRequirementsBox.value) hideRequirements()
+  else requirementsOpen.value = true
 }
 
 // Cache result collapsed state
@@ -123,8 +140,21 @@ const query = ref('')
 const qLoading = ref(false)
 const qResult = ref<PromptSearchResp | null>(null)
 
-// Tab control
-const activeTab = ref<'clusters' | 'graph'>('clusters')
+// Tab control; the chosen view is remembered like the other switches of the
+// page. It only applies while the result has topics: the tag graph needs
+// clusters (the backend answers 400 without them), and a result without
+// clusters is still a valid result (all its images are noise). Without
+// topics the clusters view shows the guide, never the graph's error box.
+const _ACTIVE_TAB_LS_KEY = 'iib_topic_search_active_tab_v1'
+const activeTab = useLocalStorage<'clusters' | 'graph'>(_ACTIVE_TAB_LS_KEY, 'clusters')
+const hasClusters = computed(() => (result.value?.clusters.length ?? 0) > 0)
+const displayedTab = computed(() => (hasClusters.value ? activeTab.value : 'clusters'))
+// The switcher shows the displayed view, not the remembered one: without
+// topics it stays locked on clusters. A switch only happens with topics and
+// writes the chosen view; the remembered choice stays stored.
+const onViewChange = (e: RadioChangeEvent) => {
+  activeTab.value = e.target.value as 'clusters' | 'graph'
+}
 
 const scopeOpen = ref(false)
 const selectedFolders = ref<string[]>([])
@@ -167,6 +197,17 @@ const scopeCount = computed(() => (selectedFolders.value ?? []).filter(Boolean).
 const scopeFolders = computed(() => (selectedFolders.value ?? []).filter(Boolean))
 
 const clusters = computed(() => result.value?.clusters ?? [])
+
+// Subtitle under the toolbar title row: the counts as one sentence instead
+// of three colored tags, like the summary of Image Groups and Variants.
+const summaryText = computed(() =>
+  result.value
+    ? t('topicSearchSummary', {
+        images: t('topicSearchImageCount', result.value.count),
+        topics: t('topicSearchTopicCount', result.value.clusters.length)
+      })
+    : ''
+)
 
 const loadScopeFromBackend = async () => {
   if (_scopeInitDone.value) return
@@ -544,23 +585,44 @@ watch(
 <template>
   <div class="topic-search">
     <div class="toolbar">
-      <div class="left">
+      <div class="toolbar-row">
         <div class="title">
           <span class="icon">🧠</span>
-          <span>{{ $t('topicSearchTitleExperimental') }}</span>
+          <span class="title-text">{{ $t('topicSearchTitle') }}</span>
         </div>
-        <a-tag v-if="result" color="blue">{{ $t('topicSearchImageCount', result.count) }}</a-tag>
-        <a-tag v-if="result" color="geekblue">{{ $t('topicSearchTopicCount', [result.clusters.length]) }}</a-tag>
-        <a-tag v-if="result" color="default">{{ $t('topicSearchNoiseCount', [result.noise.length]) }}</a-tag>
-      </div>
-      <div class="right">
+        <a-tooltip :title="$t('topicSearchRequirementsTitle')">
+          <a-button size="small" :aria-label="$t('topicSearchRequirementsTitle')" @click="toggleRequirements">
+            <template #icon><InfoCircleOutlined /></template>
+          </a-button>
+        </a-tooltip>
+        <a-radio-group :value="displayedTab" button-style="solid" :disabled="!hasClusters" @change="onViewChange">
+          <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
+          <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
+        </a-radio-group>
+        <div class="spacer" />
         <a-button @click="scopeOpen = true">
           {{ $t('topicSearchScope') }}
           <span v-if="scopeCount" style="opacity: 0.75;">（{{ scopeCount }}）</span>
         </a-button>
+        <div class="group">
+          <span class="label">{{ $t('topicSearchThreshold') }}</span>
+          <a-input-number v-model:value="threshold" :min="0.5" :max="0.99" :step="0.01" />
+        </div>
+        <div class="group">
+          <span class="label">{{ $t('topicSearchMinClusterSize') }}</span>
+          <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
+        </div>
+        <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
+        <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
+      </div>
+      <div v-if="result" class="summary">
+        {{ summaryText }}
+        <span v-if="result.noise.length > 0" class="note">· {{ $t('topicSearchNoiseCount', [result.noise.length]) }}</span>
+      </div>
+      <div class="toolbar-row">
         <a-input
           v-model:value="query"
-          style="width: min(420px, 72vw);"
+          class="search-input"
           :placeholder="$t('topicSearchQueryPlaceholder')"
           :disabled="qLoading"
           @keydown.enter="runQuery"
@@ -568,12 +630,6 @@ watch(
         />
         <a-button :loading="qLoading" @click="runQuery">{{ $t('search') }}</a-button>
         <a-button v-if="qResult?.results?.length" @click="openQueryResult">{{ $t('topicSearchOpenResults') }}</a-button>
-        <span class="label">{{ $t('topicSearchThreshold') }}</span>
-        <a-input-number v-model:value="threshold" :min="0.5" :max="0.99" :step="0.01" />
-        <span class="label">{{ $t('topicSearchMinClusterSize') }}</span>
-        <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
-        <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
-        <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
       </div>
     </div>
 
@@ -586,7 +642,7 @@ watch(
     />
 
     <a-alert
-      v-if="showRequirements"
+      v-if="showRequirementsBox"
       type="info"
       show-icon
       closable
@@ -720,20 +776,8 @@ watch(
       </template>
     </a-alert>
 
-    <!-- View Switcher -->
-    <div style="margin : 10px 0; display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 13px; color: #666;">{{ $t('topicSearchViewLabel') }}</span>
-      <a-switch
-        v-model:checked="activeTab"
-        :checked-value="'graph'"
-        :un-checked-value="'clusters'"
-        :checked-children="$t('topicSearchViewTagGraph')"
-        :un-checked-children="$t('topicSearchViewClusters')"
-      />
-    </div>
-
     <!-- Cluster Cards View -->
-    <div v-if="activeTab === 'clusters'">
+    <div v-if="displayedTab === 'clusters'">
       <a-spin :spinning="loading || cacheLoading || initialLoading">
         <div v-if="qResult" style="margin-top: 10px;">
           <a-alert
@@ -796,7 +840,7 @@ watch(
     </div>
 
     <!-- Tag Graph View -->
-    <div v-else-if="activeTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
+    <div v-else-if="displayedTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
       <TagRelationGraph
         :key="`${displayedCacheKey}:${completedJobId}`"
         :folders="scopeFolders"
@@ -854,18 +898,19 @@ watch(
 
 .toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   padding: 10px 12px;
   background: var(--zp-primary-background);
   border-radius: 12px;
 }
 
-.left {
+/* Each row wraps only between the groups; the groups themselves stay intact. */
+.toolbar-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
 }
 
 .title {
@@ -873,17 +918,48 @@ watch(
   align-items: center;
   gap: 8px;
   font-weight: 700;
+  /* Shrinks with an ellipsis in narrow panes instead of overflowing the card. */
+  min-width: 0;
 }
 
-.right {
+.title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Label and field of one parameter stay together. */
+.group {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.spacer {
+  flex: 1 1 0;
 }
 
 .label {
   color: #888;
+}
+
+.summary {
+  font-size: 12px;
+  opacity: 0.8;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  opacity: 0.85;
+  margin-left: 6px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .guide {

@@ -20,7 +20,7 @@ const LOCALE_FILES = {
 }
 
 const EXPECTED = {
-  // image count uses the plural form (like the image groups cards), so {n} + plural argument
+  // image and topic count use the plural form (like the image groups cards), so {n} + plural argument
   topicSearchImageCount: {
     'zh-hans': '共 {n} 张',
     en: '{n} image | {n} images',
@@ -28,16 +28,23 @@ const EXPECTED = {
     'zh-hant': '共 {n} 張',
   },
   topicSearchTopicCount: {
-    'zh-hans': '主题 {0}',
-    en: 'Topics {0}',
-    de: 'Themen {0}',
-    'zh-hant': '主題 {0}',
+    'zh-hans': '{n} 个主题',
+    en: '{n} topic | {n} topics',
+    de: '{n} Thema | {n} Themen',
+    'zh-hant': '{n} 個主題',
   },
   topicSearchNoiseCount: {
     'zh-hans': '噪声 {0}',
     en: 'Noise {0}',
     de: 'Ohne Thema {0}',
     'zh-hant': '噪聲 {0}',
+  },
+  // the subtitle combines the two counts into one sentence (like imageVariantsSummary)
+  topicSearchSummary: {
+    'zh-hans': '{images}，{topics}',
+    en: '{images} in {topics}',
+    de: '{images} in {topics}',
+    'zh-hant': '{images}，{topics}',
   },
   topicSearchNoResults: {
     'zh-hans': '暂无结果',
@@ -46,12 +53,6 @@ const EXPECTED = {
     'zh-hant': '暫無結果',
   },
   // View switcher: the page had these in English; the Chinese locales keep that wording.
-  topicSearchViewLabel: {
-    'zh-hans': 'View:',
-    en: 'View:',
-    de: 'Ansicht:',
-    'zh-hant': 'View:',
-  },
   topicSearchViewTagGraph: {
     'zh-hans': 'Tag Graph',
     en: 'Tag Graph',
@@ -81,6 +82,12 @@ function templateOf(file) {
   const filename = join(PAGE_DIR, file)
   const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
   return descriptor.template.content
+}
+
+function scriptOf(file) {
+  const filename = join(PAGE_DIR, file)
+  const { descriptor } = parse(readFileSync(filename, 'utf8'), { filename })
+  return descriptor.scriptSetup.content
 }
 
 // Vue compiler AST node types (@vue/compiler-core NodeTypes).
@@ -135,21 +142,21 @@ test('locale files carry the topic search texts', async (t) => {
 })
 
 test('topic search toolbar labels come from the locale files', () => {
-  const { texts, attrs, interps, binds } = collectTemplate('TopicSearch.vue')
+  const { texts, attrs, interps } = collectTemplate('TopicSearch.vue')
   // the view switcher no longer hardcodes its label or the switch children
   assert.ok(!texts.some(t => t.includes('View:')), 'static View: label')
   assert.ok(!attrs.some(a => a.name === 'checked-children'), 'static checked-children attribute')
   assert.ok(!attrs.some(a => a.name === 'un-checked-children'), 'static un-checked-children attribute')
-  // the counts read through $t; the image count passes the number as plural argument
-  assert.equal(countInterps(interps, /\$t\('topicSearchImageCount',\s*result\.count\)/), 1, 'image count interpolation')
-  assert.equal(countInterps(interps, /\$t\('topicSearchTopicCount',\s*\[\s*result\.clusters\.length\s*\]\s*\)/), 1, 'topic count interpolation')
+  // the counts form the summary sentence in the script; the parts pass the
+  // number as plural argument; the noise addendum still reads through $t
+  const script = scriptOf('TopicSearch.vue')
+  assert.match(script, /t\('topicSearchSummary', \{/, 'summary through topicSearchSummary')
+  assert.match(script, /t\('topicSearchImageCount', result\.value\.count\)/, 'image count plural argument')
+  assert.match(script, /t\('topicSearchTopicCount', result\.value\.clusters\.length\)/, 'topic count plural argument')
   assert.equal(countInterps(interps, /\$t\('topicSearchNoiseCount',\s*\[\s*result\.noise\.length\s*\]\s*\)/), 1, 'noise count interpolation')
-  assert.equal(countInterps(interps, /\$t\('topicSearchViewLabel'\)/), 1, 'view label interpolation')
-  // the switch labels are bound through $t
-  const checked = binds.find(b => b.arg === 'checked-children')
-  const unchecked = binds.find(b => b.arg === 'un-checked-children')
-  assert.ok(checked && /\$t\('topicSearchViewTagGraph'\)/.test(checked.exp), 'checked-children bound through $t')
-  assert.ok(unchecked && /\$t\('topicSearchViewClusters'\)/.test(unchecked.exp), 'un-checked-children bound through $t')
+  // the radio labels read through $t
+  assert.equal(countInterps(interps, /\$t\('topicSearchViewClusters'\)/), 1, 'clusters label interpolation')
+  assert.equal(countInterps(interps, /\$t\('topicSearchViewTagGraph'\)/), 1, 'tag graph label interpolation')
 })
 
 test('topic search grid empty hint comes from the locale files', () => {

@@ -70,7 +70,7 @@ export const de: Partial<IIBI18nMap> = {
 
   // ===== Topic Search (Experimental) =====
   topicSearchExperimental: 'Natürliche Sprach-Kategorisierung & Suche (Experimentell)',
-  topicSearchTitleExperimental: 'Natürliche Sprach-Kategorisierung & Suche (Experimentell)',
+  topicSearchTitle: 'Natürliche Sprach-Kategorisierung & Suche',
   topicSearchScope: 'Bereich',
   topicSearchNeedScope: 'Bitte zuerst einen Bereich (Ordner) auswählen',
   topicSearchQueryPlaceholder: 'Geben Sie einen Satz ein, um ähnliche Bilder zu finden (RAG-ähnliche Suche)',
@@ -96,7 +96,7 @@ export const de: Partial<IIBI18nMap> = {
   topicSearchCollapse: 'Einklappen',
   topicSearchExpand: 'Ausklappen',
 
-  topicSearchGuideTitle: 'Schnellstart (Experimentell)',
+  topicSearchGuideTitle: 'Schnellstart',
   topicSearchGuideStep1: 'Wählen Sie die Ordner (Bereich) zur Analyse aus (Mehrfachauswahl)',
   topicSearchGuideStep2: 'Klicken Sie auf „Aktualisieren", um Themenkarten zu erzeugen (inkrementelle Vektorisierung)',
   topicSearchGuideStep3: 'Geben Sie einen Satz ein, um zu suchen; ähnliche Bilder werden abgerufen und die Ergebnisse geöffnet',
@@ -121,10 +121,10 @@ export const de: Partial<IIBI18nMap> = {
   topicSearchJobClusteringDesc: 'Clustering {0}/{1}',
   topicSearchJobTitlingDesc: 'Titel {0}/{1}',
   topicSearchImageCount: '{n} Bild | {n} Bilder',
-  topicSearchTopicCount: 'Themen {0}',
+  topicSearchTopicCount: '{n} Thema | {n} Themen',
   topicSearchNoiseCount: 'Ohne Thema {0}',
+  topicSearchSummary: '{images} in {topics}',
   topicSearchNoResults: 'Keine Ergebnisse',
-  topicSearchViewLabel: 'Ansicht:',
   topicSearchViewTagGraph: 'Tag-Graph',
   topicSearchViewClusters: 'Cluster',
   'auto.refreshed': 'Automatische Aktualisierung erfolgreich durchgeführt!',

@@ -44,7 +44,7 @@ export const zhHant: Partial<IIBI18nMap> = {
 
   // ===== Topic Search (Experimental) =====
   topicSearchExperimental: '自然語言分類&搜尋（實驗性）',
-  topicSearchTitleExperimental: '自然語言分類 & 搜尋（實驗性）',
+  topicSearchTitle: '自然語言分類 & 搜尋',
   topicSearchScope: '範圍',
   topicSearchNeedScope: '請先選擇向量化範圍（資料夾）',
   topicSearchQueryPlaceholder: '輸入一句話，召回相似圖片（RAG 召回）',
@@ -70,7 +70,7 @@ export const zhHant: Partial<IIBI18nMap> = {
   topicSearchCollapse: '收合',
   topicSearchExpand: '展開',
 
-  topicSearchGuideTitle: '快速上手（實驗性）',
+  topicSearchGuideTitle: '快速上手',
   topicSearchGuideStep1: '選擇要分析的資料夾範圍（可多選）',
   topicSearchGuideStep2: '點擊刷新，生成主題卡片（會增量向量化）',
   topicSearchGuideStep3: '輸入一句話搜尋，召回相似圖片並打開結果頁',
@@ -95,10 +95,10 @@ export const zhHant: Partial<IIBI18nMap> = {
   topicSearchJobClusteringDesc: '正在歸類 {0}/{1}',
   topicSearchJobTitlingDesc: '正在生成標題 {0}/{1}',
   topicSearchImageCount: '共 {n} 張',
-  topicSearchTopicCount: '主題 {0}',
+  topicSearchTopicCount: '{n} 個主題',
   topicSearchNoiseCount: '噪聲 {0}',
+  topicSearchSummary: '{images}，{topics}',
   topicSearchNoResults: '暫無結果',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   clearCacheIfNotTakeEffect: '如果更改沒有生效，請嘗試清理頁面緩存',

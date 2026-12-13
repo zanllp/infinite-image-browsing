@@ -44,7 +44,7 @@ export const en: IIBI18nMap = {
 
   // ===== Topic Search (Experimental) =====
   topicSearchExperimental: 'Natural Language Categorization & Search (Experimental)',
-  topicSearchTitleExperimental: 'Natural Language Categorization & Search (Experimental)',
+  topicSearchTitle: 'Natural Language Categorization & Search',
   topicSearchScope: 'Scope',
   topicSearchNeedScope: 'Please select a scope folder first',
   topicSearchQueryPlaceholder: 'Type a sentence to retrieve similar images (RAG-like retrieval)',
@@ -70,7 +70,7 @@ export const en: IIBI18nMap = {
   topicSearchCollapse: 'Collapse',
   topicSearchExpand: 'Expand',
 
-  topicSearchGuideTitle: 'Quick Start (Experimental)',
+  topicSearchGuideTitle: 'Quick Start',
   topicSearchGuideStep1: 'Select the scope folders to analyze (multi-select)',
   topicSearchGuideStep2: 'Click Refresh to generate topic cards (incremental vectorization)',
   topicSearchGuideStep3: 'Type a sentence to search; it will retrieve similar images and open the result page',
@@ -95,10 +95,10 @@ export const en: IIBI18nMap = {
   topicSearchJobClusteringDesc: 'Clustering {0}/{1}',
   topicSearchJobTitlingDesc: 'Titling {0}/{1}',
   topicSearchImageCount: '{n} image | {n} images',
-  topicSearchTopicCount: 'Topics {0}',
+  topicSearchTopicCount: '{n} topic | {n} topics',
   topicSearchNoiseCount: 'Noise {0}',
+  topicSearchSummary: '{images} in {topics}',
   topicSearchNoResults: 'No results',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   success: 'Success',

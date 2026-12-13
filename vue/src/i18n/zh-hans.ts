@@ -42,7 +42,7 @@ export const zhHans = {
 
   // ===== Topic Search (Experimental) =====
   topicSearchExperimental: '自然语言分类&搜索（实验性）',
-  topicSearchTitleExperimental: '自然语言分类 & 搜索（实验性）',
+  topicSearchTitle: '自然语言分类 & 搜索',
   topicSearchScope: '范围',
   topicSearchNeedScope: '请先选择向量化范围（文件夹）',
   topicSearchQueryPlaceholder: '输入一句话，召回相似图片（RAG 召回）',
@@ -68,7 +68,7 @@ export const zhHans = {
   topicSearchCollapse: '收起',
   topicSearchExpand: '展开',
 
-  topicSearchGuideTitle: '快速上手（实验性）',
+  topicSearchGuideTitle: '快速上手',
   topicSearchGuideStep1: '选择要分析的文件夹范围（可多选）',
   topicSearchGuideStep2: '点击刷新，生成主题卡片（会增量向量化）',
   topicSearchGuideStep3: '输入一句话搜索，会召回相似图片并打开结果页',
@@ -93,10 +93,10 @@ export const zhHans = {
   topicSearchJobClusteringDesc: '正在归类 {0}/{1}',
   topicSearchJobTitlingDesc: '正在生成标题 {0}/{1}',
   topicSearchImageCount: '共 {n} 张',
-  topicSearchTopicCount: '主题 {0}',
+  topicSearchTopicCount: '{n} 个主题',
   topicSearchNoiseCount: '噪声 {0}',
+  topicSearchSummary: '{images}，{topics}',
   topicSearchNoResults: '暂无结果',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   success: '成功',
