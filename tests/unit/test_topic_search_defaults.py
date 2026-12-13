@@ -181,6 +181,8 @@ class CachedLookupTest(_TopicSearchTestCase):
             st = self._wait_for_job(resp.json()["job_id"])
             self.assertEqual(st.get("status"), "done", st.get("error"))
             self.assertEqual(st["result"]["threshold"], 0.75)
+            # the job reports the cache entry it wrote (the tag graph follows it)
+            self.assertTrue(st.get("cache_key"), st)
 
             # the cached endpoint must find what the job just wrote (same params)
             resp = _client.post(f"{DB_API}/cluster_iib_output_cached", json={"folder_paths": [folder]})
@@ -188,6 +190,16 @@ class CachedLookupTest(_TopicSearchTestCase):
             cached = resp.json()
             self.assertTrue(cached["cache_hit"], cached)
             self.assertEqual(cached["result"]["threshold"], 0.75)
+            self.assertEqual(cached["cache_key"], st["cache_key"])
+
+            # a second run with the same parameters hits the cache and reports
+            # the same entry
+            resp = _client.post(f"{DB_API}/cluster_iib_output_job_start", json={"folder_paths": [folder]})
+            self.assertEqual(resp.status_code, 200, resp.text)
+            st2 = self._wait_for_job(resp.json()["job_id"])
+            self.assertEqual(st2.get("status"), "done", st2.get("error"))
+            self.assertTrue(st2.get("cache_hit"), st2)
+            self.assertEqual(st2.get("cache_key"), st["cache_key"])
 
             # same semantics via an explicit value (the frontend always sends
             # values): must find the entry the job wrote with the env default

@@ -976,7 +976,10 @@ def mount_topic_cluster_routes(
                 and str(cached.get("embeddings_max_updated_at") or "") == embeddings_max_updated_at
                 and isinstance(cached.get("result"), dict)
             ):
-                _job_upsert(job_id, {"status": "done", "stage": "done", "result": cached["result"], "cache_hit": True})
+                _job_upsert(
+                    job_id,
+                    {"status": "done", "stage": "done", "result": cached["result"], "cache_hit": True, "cache_key": cache_key}
+                )
                 return
 
             # Clustering + titling progress
@@ -1016,7 +1019,7 @@ def mount_topic_cluster_routes(
                 conn.commit()
             except Exception:
                 pass
-            _job_upsert(job_id, {"status": "done", "stage": "done", "result": res})
+            _job_upsert(job_id, {"status": "done", "stage": "done", "result": res, "cache_key": cache_key})
         except HTTPException as e:
             _job_upsert(job_id, {"status": "error", "stage": "error", "error": str(e.detail)})
         except Exception as e:

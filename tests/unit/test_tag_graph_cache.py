@@ -132,6 +132,18 @@ class TagGraphCacheTest(unittest.TestCase):
                 (CACHE_KEY, json.dumps(FOLDERS), json.dumps(result)),
             )
 
+    def _store_result_at(self, result, key, updated_at, folders=None):
+        # Entry with a chosen key and timestamp, so tests can pin down which
+        # of several entries is the latest.
+        with self.conn:
+            self.conn.execute(
+                """INSERT INTO topic_cluster_cache
+                   (cache_key, folders, model, params, embeddings_count,
+                    embeddings_max_updated_at, result, updated_at)
+                   VALUES (?, ?, 'm', '{}', 1, '', ?, ?)""",
+                (key, json.dumps(folders or FOLDERS), json.dumps(result), updated_at),
+            )
+
     def _graph(self):
         resp = self.client.post("/db/cluster_tag_graph", json={"folder_paths": FOLDERS, "lang": "en"})
         self.assertEqual(resp.status_code, 200, resp.text)
@@ -186,6 +198,39 @@ class TagGraphCacheTest(unittest.TestCase):
             graph = self._graph()
             self.assertTrue(any(f"-{i}" in json.dumps(layer) for layer in graph["layers"]))
         self.assertEqual(self._graph_entries(), 1)
+
+    def test_cache_key_selects_the_displayed_entry(self):
+        # Two entries for the same folders, one of them newer.
+        self._store_result_at(_clusters(4, salt="-old"), "cache-old", "2026-01-01 00:00:00")
+        self._store_result_at(_clusters(4, salt="-new"), "cache-new", "2026-01-02 00:00:00")
+
+        # The key the frontend displays wins over the newer entry, so cards
+        # and graph never disagree about which run they show.
+        resp = self.client.post(
+            "/db/cluster_tag_graph",
+            json={"folder_paths": FOLDERS, "lang": "en", "topic_cluster_cache_key": "cache-old"},
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["stats"]["topic_cluster_cache_key"], "cache-old")
+
+        # Without the key the latest entry wins, as before.
+        resp = self.client.post("/db/cluster_tag_graph", json={"folder_paths": FOLDERS, "lang": "en"})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["stats"]["topic_cluster_cache_key"], "cache-new")
+
+    def test_cache_key_with_other_folders_falls_back_to_the_latest_match(self):
+        self._store_result_at(_clusters(3, salt="-match"), CACHE_KEY, "2026-01-01 00:00:00")
+        self._store_result_at(
+            _clusters(3, salt="-other"), "cache-other", "2026-01-02 00:00:00", folders=["/images/b"]
+        )
+        # The requested key belongs to other folders: fall back to the latest
+        # entry matching the requested folders instead of serving a mismatch.
+        resp = self.client.post(
+            "/db/cluster_tag_graph",
+            json={"folder_paths": FOLDERS, "lang": "en", "topic_cluster_cache_key": "cache-other"},
+        )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.json()["stats"]["topic_cluster_cache_key"], CACHE_KEY)
 
 
 if __name__ == "__main__":

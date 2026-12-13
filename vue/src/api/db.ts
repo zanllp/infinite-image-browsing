@@ -364,6 +364,8 @@ export interface ClusterIibOutputJobStatusResp {
   }
   error?: string
   result?: ClusterIibOutputResp
+  // Cache entry the result was written to / hit; the tag graph follows it.
+  cache_key?: string
 }
 
 export const startClusterIibOutputJob = async (req: ClusterIibOutputReq) => {
@@ -434,6 +436,9 @@ export const searchIibOutputByPrompt = async (req: PromptSearchReq) => {
 export interface TagGraphReq {
   folder_paths: string[]
   lang?: string
+  // Exact clustering cache entry to build from (the displayed result); without
+  // it the backend uses the latest entry matching the folders.
+  topic_cluster_cache_key?: string
 }
 
 export interface LayerNode {

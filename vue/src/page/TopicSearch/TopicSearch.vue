@@ -46,6 +46,9 @@ const threshold = ref(TOPIC_SEARCH_FALLBACK_THRESHOLD)
 const minClusterSize = ref(TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE)
 const result = ref<ClusterIibOutputResp | null>(null)
 const cacheInfo = ref<ClusterIibOutputCachedResp | null>(null)
+// Cache key of the displayed result; the tag graph follows it so cards and
+// graph never disagree about which clustering run they show.
+const displayedCacheKey = ref('')
 const embeddingBuilt = ref(false)  // Track if embeddings are already built
 
 const _REQS_LS_KEY = 'iib_topic_search_hide_requirements_v1'
@@ -340,6 +343,7 @@ const pollJob = async () => {
     loading.value = false
     if (st.result) {
       result.value = st.result
+      displayedCacheKey.value = String(st.cache_key || '')
       // The same folders can now have a different graph. Reload only after the result is saved.
       completedJobId.value = id
     }
@@ -372,6 +376,7 @@ const loadCached = async () => {
     cacheInfo.value = cached
     if (cached.cache_hit && cached.result) {
       result.value = cached.result
+      displayedCacheKey.value = String(cached.cache_key || '')
     }
   } catch (e) {
     // ignore
@@ -786,9 +791,10 @@ watch(
     <!-- Tag Graph View -->
     <div v-else-if="activeTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
       <TagRelationGraph
-        :key="completedJobId"
+        :key="`${displayedCacheKey}:${completedJobId}`"
         :folders="scopeFolders"
         :lang="g.lang"
+        :topic-cluster-cache-key="displayedCacheKey"
         @search-tag="handleSearchTag"
         @open-cluster="openClusterFromGraph"
       />
