@@ -563,7 +563,7 @@ watch(
       <div class="left">
         <div class="title">
           <span class="icon">🧠</span>
-          <span>{{ $t('topicSearchTitleExperimental') }}</span>
+          <span>{{ $t('topicSearchTitle') }}</span>
         </div>
         <a-tag v-if="result" color="blue">{{ $t('topicSearchImageCount', result.count) }}</a-tag>
         <a-tag v-if="result" color="geekblue">{{ $t('topicSearchTopicCount', [result.clusters.length]) }}</a-tag>
