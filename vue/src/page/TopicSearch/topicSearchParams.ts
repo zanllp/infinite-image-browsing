@@ -49,6 +49,55 @@ export const resolveTopicSearchParams = (
     TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE
 })
 
+// Debounced save with a fixed order (review finding 1): every schedule call
+// cancels the pending timer first and only then compares with the last saved
+// state. The timer saves exactly the values it was created with and records
+// exactly those, so the stored value and the "last saved" marker never
+// disagree. The timers are injectable so the race is testable without waiting.
+export interface DebouncedSaveOptions<T> {
+  getValue: () => T
+  signature: (value: T) => string
+  save: (value: T) => Promise<unknown> | unknown
+  getLastSavedSig: () => string
+  setLastSavedSig: (sig: string) => void
+  delayMs?: number
+  setTimer?: (fn: () => void, delayMs: number) => unknown
+  clearTimer?: (handle: unknown) => void
+  onError?: (err: unknown) => void
+}
+
+export const createDebouncedSave = <T>(opts: DebouncedSaveOptions<T>) => {
+  const setT = opts.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
+  const clearT =
+    opts.clearTimer ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  let timer: unknown = null
+
+  const schedule = () => {
+    // 1. Cancel a pending save first, so a return to the saved value cannot
+    //    leave a timer behind that saves later values under an old marker.
+    if (timer !== null) {
+      clearT(timer)
+      timer = null
+    }
+    // 2. Only then skip when the current values are the saved ones.
+    const value = opts.getValue()
+    const sig = opts.signature(value)
+    if (sig === opts.getLastSavedSig()) return
+    // The timer saves exactly the values it was created with and records those.
+    timer = setT(() => {
+      timer = null
+      void Promise.resolve()
+        .then(() => opts.save(value))
+        .then(() => opts.setLastSavedSig(sig))
+        .catch((err) => {
+          if (opts.onError) opts.onError(err)
+        })
+    }, opts.delayMs ?? 500)
+  }
+
+  return { schedule }
+}
+
 // True when the displayed result was computed with different parameters than
 // currently selected (the result carries threshold / min_cluster_size).
 // Unparseable values count as differing so the update hint shows instead of

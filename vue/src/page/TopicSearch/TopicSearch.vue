@@ -22,10 +22,12 @@ import TagRelationGraph from './TagRelationGraph.vue'
 import {
   TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE,
   TOPIC_SEARCH_FALLBACK_THRESHOLD,
+  createDebouncedSave,
   parseTopicSearchMinClusterSize,
   parseTopicSearchThreshold,
   resolveTopicSearchParams,
-  topicSearchResultParamsDiffer
+  topicSearchResultParamsDiffer,
+  type TopicSearchParams
 } from './topicSearchParams'
 
 const props = defineProps<{ tabIdx: number; paneIdx: number }>()
@@ -217,7 +219,6 @@ const paramDefaults = ref({
   minClusterSize: TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE
 })
 const _paramsInitDone = ref(false)
-let _paramsSaveTimer: any = null
 let _lastSavedParamsSig = ''
 let _lastCachedParamsSig = ''
 let _paramsCacheTimer: any = null
@@ -247,12 +248,12 @@ const loadParamsFromBackend = () => {
   _paramsInitDone.value = true
 }
 
-const saveTopicSearchParamsToBackend = async () => {
+const saveTopicSearchParamsToBackend = async (p: TopicSearchParams) => {
   if (g.conf?.is_readonly) return
   if (!_paramsInitDone.value) return
   const payload = {
-    threshold: effectiveThreshold.value,
-    min_cluster_size: effectiveMinClusterSize.value,
+    threshold: p.threshold,
+    min_cluster_size: p.minClusterSize,
     updated_at: Date.now()
   }
   await setAppFeSettingForce(_PARAMS_SETTING_NAME, payload)
@@ -261,29 +262,37 @@ const saveTopicSearchParamsToBackend = async () => {
   }
 }
 
+// Cancels a pending save before comparing with the saved state and stores
+// exactly the values its timer was created with (review finding 1), so the
+// stored value and the "last saved" marker never disagree.
+const _paramsSaver = createDebouncedSave<TopicSearchParams>({
+  getValue: () => ({
+    threshold: effectiveThreshold.value,
+    minClusterSize: effectiveMinClusterSize.value
+  }),
+  signature: (v) => JSON.stringify([v.threshold, v.minClusterSize]),
+  save: (v) => saveTopicSearchParamsToBackend(v),
+  getLastSavedSig: () => _lastSavedParamsSig,
+  setLastSavedSig: (sig) => {
+    _lastSavedParamsSig = sig
+  }
+})
+
 const scheduleSaveParams = () => {
   if (g.conf?.is_readonly) return
   if (!_paramsInitDone.value) return
-  const sig = JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value])
-  if (sig === _lastSavedParamsSig) return
-  if (_paramsSaveTimer) clearTimeout(_paramsSaveTimer)
-  _paramsSaveTimer = setTimeout(async () => {
-    try {
-      await saveTopicSearchParamsToBackend()
-      _lastSavedParamsSig = sig
-    } catch (e) {
-      // ignore (axios interceptor will prompt the error)
-    }
-  }, 500)
+  _paramsSaver.schedule()
 }
 
 // After a value change, re-check the cache for the new values; clustering
 // itself only runs on the Refresh button.
 const scheduleCachedReload = () => {
   if (!_paramsInitDone.value) return
+  // Same order as the save: cancel first, then compare, so returning to the
+  // last queried value does not leave a stale query behind.
+  if (_paramsCacheTimer) clearTimeout(_paramsCacheTimer)
   const sig = JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value])
   if (sig === _lastCachedParamsSig) return
-  if (_paramsCacheTimer) clearTimeout(_paramsCacheTimer)
   _paramsCacheTimer = setTimeout(() => {
     void loadCached()
   }, 500)

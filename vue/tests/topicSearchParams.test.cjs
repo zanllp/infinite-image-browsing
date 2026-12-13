@@ -15,7 +15,7 @@ const source = ts.transpileModule(
 ).outputText
 const mod = { exports: {} }
 runInNewContext(source, { exports: mod.exports })
-const { resolveTopicSearchParams, topicSearchResultParamsDiffer } = mod.exports
+const { resolveTopicSearchParams, topicSearchResultParamsDiffer, createDebouncedSave } = mod.exports
 
 // Objects created inside the VM context have another realm's prototype, which
 // deepStrictEqual rejects; spread them into host objects before comparing.
@@ -82,4 +82,94 @@ test('a missing result never differs; missing parameter fields do', () => {
   // empty results from the backend may lack min_cluster_size -> treated as differing
   assert.equal(topicSearchResultParamsDiffer({ threshold: 0.9 }, current), true)
   assert.equal(topicSearchResultParamsDiffer({}, current), true)
+})
+
+// Review finding 1: the debounced save cancels the pending timer before it
+// compares with the saved state and stores exactly the values its timer was
+// created with. Fake timers keep the race deterministic.
+const fakeTimers = () => {
+  let pending = null
+  return {
+    setTimer: (fn) => {
+      pending = fn
+      return pending
+    },
+    clearTimer: () => {
+      pending = null
+    },
+    hasPending: () => pending !== null,
+    flush: async () => {
+      const fn = pending
+      pending = null
+      if (fn) fn()
+      // let the save promise chain settle
+      await new Promise((r) => setTimeout(r, 0))
+    }
+  }
+}
+
+const makeSaver = (t, state) =>
+  createDebouncedSave({
+    getValue: () => state.current,
+    signature: (v) => JSON.stringify([v.threshold, v.minClusterSize]),
+    save: (v) => {
+      state.saved.push({ ...v })
+    },
+    getLastSavedSig: () => state.lastSavedSig,
+    setLastSavedSig: (sig) => {
+      state.lastSavedSig = sig
+    },
+    setTimer: t.setTimer,
+    clearTimer: t.clearTimer
+  })
+
+test('the maintainer save flow ends with the last chosen values stored', async () => {
+  const t = fakeTimers()
+  const state = { current: { threshold: 0.9, minClusterSize: 2 }, saved: [], lastSavedSig: JSON.stringify([0.9, 2]) }
+  const saver = makeSaver(t, state)
+
+  state.current = { threshold: 0.89, minClusterSize: 2 }
+  saver.schedule() // pending save for 0.89
+  state.current = { threshold: 0.9, minClusterSize: 2 }
+  saver.schedule() // "Default" within the delay: cancels the timer, already saved
+  assert.equal(t.hasPending(), false)
+  await t.flush()
+  assert.deepEqual(state.saved, [])
+
+  state.current = { threshold: 0.89, minClusterSize: 2 }
+  saver.schedule() // 0.89 again: must be stored now
+  assert.equal(t.hasPending(), true)
+  await t.flush()
+  assert.deepEqual(state.saved, [{ threshold: 0.89, minClusterSize: 2 }])
+  assert.equal(state.lastSavedSig, JSON.stringify([0.89, 2]))
+})
+
+test('returning to the saved value cancels a pending save of another value', async () => {
+  const t = fakeTimers()
+  const state = { current: { threshold: 0.9, minClusterSize: 2 }, saved: [], lastSavedSig: JSON.stringify([0.9, 2]) }
+  const saver = makeSaver(t, state)
+
+  state.current = { threshold: 0.89, minClusterSize: 2 }
+  saver.schedule() // timer for 0.89
+  state.current = { threshold: 0.88, minClusterSize: 2 }
+  saver.schedule() // replaces it with a timer for 0.88
+  state.current = { threshold: 0.9, minClusterSize: 2 }
+  saver.schedule() // back to the saved value: cancels the timer, nothing to save
+  assert.equal(t.hasPending(), false)
+  await t.flush()
+  assert.deepEqual(state.saved, [])
+  assert.equal(state.lastSavedSig, JSON.stringify([0.9, 2]))
+})
+
+test('the save timer stores the values it was created with, not later ones', async () => {
+  const t = fakeTimers()
+  const state = { current: { threshold: 0.9, minClusterSize: 2 }, saved: [], lastSavedSig: '' }
+  const saver = makeSaver(t, state)
+
+  state.current = { threshold: 0.89, minClusterSize: 2 }
+  saver.schedule() // captures 0.89
+  state.current = { threshold: 0.85, minClusterSize: 2 } // changed without scheduling
+  await t.flush()
+  assert.deepEqual(state.saved, [{ threshold: 0.89, minClusterSize: 2 }])
+  assert.equal(state.lastSavedSig, JSON.stringify([0.89, 2]))
 })
