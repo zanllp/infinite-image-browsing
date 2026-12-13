@@ -1,0 +1,1 @@
+import{Di as e,Fi as t,Ii as n,ki as r}from"./index-BzC7ts6I.js";function i(i,a,o){if(!t(o))return!1;var s=typeof a;return(s==`number`?e(o)&&r(a,o.length):s==`string`&&a in o)?n(o[a],i):!1}export{i as t};
