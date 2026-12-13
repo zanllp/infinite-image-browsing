@@ -65,6 +65,8 @@ export const en: IIBI18nMap = {
   topicSearchCacheUpdate: 'Update cache',
   topicSearchCacheHit: 'Showing cached result',
   topicSearchCacheHitDesc: 'Displaying cached topics from previous analysis. Click Update to regenerate.',
+  topicSearchResetDefaults: 'Default',
+  topicSearchResultParamsDiffer: 'The shown results were computed with different Threshold / Min cluster values.',
   topicSearchCollapse: 'Collapse',
   topicSearchExpand: 'Expand',
 

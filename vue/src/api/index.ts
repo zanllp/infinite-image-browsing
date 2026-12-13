@@ -208,7 +208,9 @@ export interface GlobalConf {
   enable_access_control: boolean
   launch_mode: 'server' | 'sd'
   export_fe_fn: boolean
-  app_fe_setting: Record<'global' | 'fullscreen_layout' | 'auto_tag_rules' | 'startup_page_layout' | 'background_maintenance' | 'image_views' | `workspace_snapshot_${string}`, any>
+  app_fe_setting: Record<'global' | 'fullscreen_layout' | 'auto_tag_rules' | 'startup_page_layout' | 'background_maintenance' | 'image_views' | 'topic_search_params' | `workspace_snapshot_${string}`, any>
+  // Topic Search parameter defaults from the backend environment (IIB_TOPIC_THRESHOLD / IIB_TOPIC_MIN_CLUSTER_SIZE).
+  topic_search_defaults?: { threshold: number; min_cluster_size: number }
   is_readonly: boolean
 }
 

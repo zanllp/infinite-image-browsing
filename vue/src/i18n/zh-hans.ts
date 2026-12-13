@@ -63,6 +63,8 @@ export const zhHans = {
   topicSearchCacheUpdate: '更新缓存',
   topicSearchCacheHit: '已显示缓存结果',
   topicSearchCacheHitDesc: '显示之前的缓存主题。点击更新重新生成。',
+  topicSearchResetDefaults: '默认',
+  topicSearchResultParamsDiffer: '显示的结果使用了不同的阈值 / 最小组值。',
   topicSearchCollapse: '收起',
   topicSearchExpand: '展开',
 

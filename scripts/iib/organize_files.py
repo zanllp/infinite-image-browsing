@@ -17,6 +17,10 @@ from fastapi import FastAPI, Depends, HTTPException
 from scripts.iib.logger import logger
 from scripts.iib.db.datamodel import DataBase, Image as DbImg
 from scripts.iib.tool import get_img_geninfo_txt_path, is_media_file
+from scripts.iib.topic_cluster import (
+    topic_search_default_min_cluster_size,
+    topic_search_default_threshold,
+)
 
 
 # ========== Job Storage ==========
@@ -66,8 +70,9 @@ def _organize_job_trim() -> None:
 class OrganizeFilesReq(BaseModel):
     folder_paths: List[str]
     dest_folder: Optional[str] = None
-    threshold: float = 0.90
-    min_cluster_size: int = 2
+    # None falls back to the backend defaults (IIB_TOPIC_THRESHOLD / IIB_TOPIC_MIN_CLUSTER_SIZE).
+    threshold: Optional[float] = None
+    min_cluster_size: Optional[int] = None
     lang: str = "en"
     recursive: bool = False  # If True, treat all files in subfolders as files to organize
 
@@ -362,8 +367,8 @@ def mount_organize_routes(
             logger.info(f"[organize_files][{job_id}] Starting cluster job (recursive={req.recursive}, existing_folders={len(existing_folder_names)})")
             cluster_job_id = await start_cluster_job_func(
                 folder_paths=req.folder_paths,
-                threshold=req.threshold,
-                min_cluster_size=req.min_cluster_size,
+                threshold=req.threshold if req.threshold is not None else topic_search_default_threshold(),
+                min_cluster_size=req.min_cluster_size if req.min_cluster_size is not None else topic_search_default_min_cluster_size(),
                 lang=req.lang,
                 recursive=req.recursive,
                 existing_folder_names=existing_folder_names,
