@@ -102,6 +102,11 @@ jobs:
       - run: mv out/iib_api_server vue/src-tauri/iib_api_server-x86_64-unknown-linux-gnu
         if: matrix.os == 'ubuntu-22.04'
 
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install frontend dependencies
         run: yarn install
         working-directory: vue
@@ -110,11 +115,6 @@ jobs:
         # Match the compiler used for the working v1.10.1 Windows installers.
         uses: dtolnay/rust-toolchain@1.99.1
         
-      - name: Use Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 18
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
@@ -220,6 +220,11 @@ jobs:
 
       - run: mv dist/app.exe vue/src-tauri/iib_api_server-x86_64-pc-windows-msvc.exe
 
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install frontend dependencies
         run: yarn install
         working-directory: vue
@@ -227,11 +232,6 @@ jobs:
       - name: Rust setup
         uses: dtolnay/rust-toolchain@1.99.1
         
-      - name: Use Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 18
-
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
@@ -328,7 +328,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 22
 
       - name: Install dependencies
         run: |

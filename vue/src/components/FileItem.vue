@@ -769,7 +769,6 @@ const handleAudioClick = () => {
     .float-btn-wrap {
       font-size: 1.5em;
       cursor: pointer;
-      font-size: 500;
       padding: 4px;
       border-radius: 100vh;
       color: white;

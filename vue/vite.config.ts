@@ -28,7 +28,7 @@ export default defineConfig({
   },
   envPrefix: ['VITE_', 'TAURI_'],
   plugins: [
-    vue({ script: { defineModel: true }  }),
+    vue(),
     vueJsx(),
     Components({
       resolvers: [AntDesignVueResolver({ importStyle: 'less' })]
