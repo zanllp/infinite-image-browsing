@@ -1,1 +1,0 @@
-import{Aa as e,Ga as t,Oa as n,bt as r,ja as i,u as a}from"./index-BzC7ts6I.js";var o={class:`img-sli-container`},s=r(i({__name:`ImgSliPagePane`,props:{paneIdx:{},tabIdx:{},left:{},right:{}},setup(r){return(i,s)=>(t(),n(`div`,o,[e(a,{left:r.left,right:r.right},null,8,[`left`,`right`])]))}}),[[`__scopeId`,`data-v-ec71de83`]]);export{s as default};
