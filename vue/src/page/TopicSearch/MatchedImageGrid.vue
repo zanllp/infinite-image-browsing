@@ -189,7 +189,7 @@ const onTiktokViewClick = () => {
       </RecycleScroller>
 
       <div v-else class="no-res-hint">
-        <p class="hint">暂无结果</p>
+        <p class="hint">{{ $t('topicSearchNoResults') }}</p>
       </div>
 
       <div v-if="previewing" class="preview-switch">
