@@ -122,6 +122,9 @@ TAG_GRAPH_JSON_SCHEMA = {
 class TagGraphReq(BaseModel):
     folder_paths: List[str]
     lang: Optional[str] = "en"  # Language for LLM output
+    # Exact clustering cache entry to build from (the result the frontend is
+    # displaying). Without it the latest entry matching the folders is used.
+    topic_cluster_cache_key: Optional[str] = None
 
 
 class LayerNode(BaseModel):
@@ -372,33 +375,60 @@ If unsure about Level 2, OMIT it entirely. Start response with {{ and end with }
 
         folders = sorted(req.folder_paths)
 
-        # Get the latest cluster result for these folders
+        # Get the clustering result for these folders: the exact entry the
+        # frontend displays when it knows its cache key, otherwise the latest
+        # entry matching the folders.
         conn = DataBase.get_conn()
 
         from contextlib import closing
-        with closing(conn.cursor()) as cur:
-            # Avoid full table scan on large DBs; we only need recent caches for matching.
-            cur.execute(
-                """SELECT cache_key, folders, result FROM topic_cluster_cache
-                   ORDER BY updated_at DESC
-                   LIMIT 200"""
-            )
-            rows = cur.fetchall()
-
-        # Find a cache that matches the folders (order-independent)
         folders_set = set(folders)
         row = None
         topic_cluster_cache_key: Optional[str] = None
 
-        for cache_row in rows:
-            try:
-                cached_folders = json.loads(cache_row[1]) if isinstance(cache_row[1], str) else cache_row[1]
-                if isinstance(cached_folders, list) and set(cached_folders) == folders_set:
-                    topic_cluster_cache_key = str(cache_row[0] or "")
-                    row = (topic_cluster_cache_key, cache_row[2])
-                    break
-            except Exception:
-                continue
+        requested_key = str(req.topic_cluster_cache_key or "").strip()
+        if requested_key:
+            with closing(conn.cursor()) as cur:
+                cur.execute(
+                    "SELECT cache_key, folders, result FROM topic_cluster_cache WHERE cache_key = ?",
+                    (requested_key,),
+                )
+                cache_row = cur.fetchone()
+            if cache_row:
+                try:
+                    cached_folders = json.loads(cache_row[1]) if isinstance(cache_row[1], str) else cache_row[1]
+                    # Use the entry only while its folders still match the request.
+                    if isinstance(cached_folders, list) and set(cached_folders) == folders_set:
+                        topic_cluster_cache_key = str(cache_row[0] or "")
+                        row = (topic_cluster_cache_key, cache_row[2])
+                except Exception:
+                    pass
+            if not row:
+                logger.info(
+                    "[tag_graph] requested_key_unusable key=%s folders=%s",
+                    requested_key,
+                    len(folders),
+                )
+
+        if not row:
+            with closing(conn.cursor()) as cur:
+                # Avoid full table scan on large DBs; we only need recent caches for matching.
+                cur.execute(
+                    """SELECT cache_key, folders, result FROM topic_cluster_cache
+                       ORDER BY updated_at DESC
+                       LIMIT 200"""
+                )
+                rows = cur.fetchall()
+
+            # Find a cache that matches the folders (order-independent)
+            for cache_row in rows:
+                try:
+                    cached_folders = json.loads(cache_row[1]) if isinstance(cache_row[1], str) else cache_row[1]
+                    if isinstance(cached_folders, list) and set(cached_folders) == folders_set:
+                        topic_cluster_cache_key = str(cache_row[0] or "")
+                        row = (topic_cluster_cache_key, cache_row[2])
+                        break
+                except Exception:
+                    continue
 
         if not row:
             raise HTTPException(

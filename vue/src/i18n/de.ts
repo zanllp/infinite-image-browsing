@@ -91,6 +91,8 @@ export const de: Partial<IIBI18nMap> = {
   topicSearchCacheUpdate: 'Cache aktualisieren',
   topicSearchCacheHit: 'Zwischengespeichertes Ergebnis',
   topicSearchCacheHitDesc: 'Zeigt zwischengespeicherte Themen aus früheren Analysen an. Klicken Sie auf Update, um neu zu erzeugen.',
+  topicSearchResetDefaults: 'Standard',
+  topicSearchResultParamsDiffer: 'Die angezeigten Ergebnisse wurden mit anderen Werten für Schwelle / Min. Cluster berechnet.',
   topicSearchCollapse: 'Einklappen',
   topicSearchExpand: 'Ausklappen',
 

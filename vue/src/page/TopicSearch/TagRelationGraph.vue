@@ -86,6 +86,9 @@ import { FullscreenExitOutlined, FullscreenOutlined } from '@/icon'
 interface Props {
   folders: string[]
   lang?: string
+  // Cache key of the clustering result being displayed; sent along so the
+  // backend builds the graph from exactly that entry.
+  topicClusterCacheKey?: string
 }
 
 const props = defineProps<Props>()
@@ -179,6 +182,9 @@ const fetchGraphData = async () => {
     const req: TagGraphReq = {
       folder_paths: props.folders,
       lang: props.lang || 'en',
+    }
+    if (props.topicClusterCacheKey) {
+      req.topic_cluster_cache_key = props.topicClusterCacheKey
     }
 
     graphData.value = await getClusterTagGraph(req)

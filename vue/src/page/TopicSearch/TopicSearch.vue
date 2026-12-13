@@ -19,16 +19,36 @@ import { message } from 'ant-design-vue'
 import { isTauri } from '@/util/env'
 import { useLocalStorage } from '@vueuse/core'
 import TagRelationGraph from './TagRelationGraph.vue'
+import {
+  TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE,
+  TOPIC_SEARCH_FALLBACK_THRESHOLD,
+  createCacheQueryGuard,
+  createDebouncedSave,
+  createScheduledCachedReload,
+  parseTopicSearchMinClusterSize,
+  parseTopicSearchThreshold,
+  resolveTopicSearchParams,
+  topicSearchResultParamsDiffer,
+  type TopicSearchParams
+} from './topicSearchParams'
 
 const props = defineProps<{ tabIdx: number; paneIdx: number }>()
 const g = useGlobalStore()
 
 const loading = ref(false)
-// Default stricter to avoid over-merged broad topics for natural-language prompts.
-const threshold = ref(0.9)
-const minClusterSize = ref(2)
+// Spinner while the initial scope/params load and the cache query run, so the
+// quick-start guide does not flash before a cached result could appear.
+const initialLoading = ref(true)
+const cacheLoading = ref(false)
+// Hardcoded fallbacks; replaced by the environment defaults from /global_setting
+// and by the last chosen values once loaded (see loadParamsFromBackend).
+const threshold = ref(TOPIC_SEARCH_FALLBACK_THRESHOLD)
+const minClusterSize = ref(TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE)
 const result = ref<ClusterIibOutputResp | null>(null)
 const cacheInfo = ref<ClusterIibOutputCachedResp | null>(null)
+// Cache key of the displayed result; the tag graph follows it so cards and
+// graph never disagree about which clustering run they show.
+const displayedCacheKey = ref('')
 const embeddingBuilt = ref(false)  // Track if embeddings are already built
 
 const _REQS_LS_KEY = 'iib_topic_search_hide_requirements_v1'
@@ -196,6 +216,115 @@ const scheduleSaveScope = () => {
   }, 500)
 }
 
+// Clustering parameters (threshold / min cluster size) are remembered in the
+// backend like the scope, so every browser finds the last result again.
+const _PARAMS_SETTING_NAME = 'topic_search_params'
+const paramDefaults = ref({
+  threshold: TOPIC_SEARCH_FALLBACK_THRESHOLD,
+  minClusterSize: TOPIC_SEARCH_FALLBACK_MIN_CLUSTER_SIZE
+})
+const _paramsInitDone = ref(false)
+let _lastSavedParamsSig = ''
+let _lastCachedParamsSig = ''
+// Values of the running cache query; scheduleCachedReload drops a running
+// query only when the values changed since it started (the initial query for
+// remembered values must survive the watcher that fires for those values).
+let _runningCachedSig = ''
+// Only the newest cache query's answer is adopted (review finding 2).
+const _cacheGuard = createCacheQueryGuard()
+
+// Drops a running cache query and ends its loading state (second review
+// findings 1 and 2). refresh() and every value change use it: the late answer
+// for abandoned values must not be adopted, and a query invalidated while
+// open must not leave the spinner running.
+const invalidateCachedQuery = () => {
+  _cacheGuard.invalidate()
+  cacheLoading.value = false
+}
+
+// An emptied input falls back to the current defaults (environment or hardcoded).
+const effectiveThreshold = computed(
+  () => parseTopicSearchThreshold(threshold.value) ?? paramDefaults.value.threshold
+)
+const effectiveMinClusterSize = computed(
+  () => parseTopicSearchMinClusterSize(minClusterSize.value) ?? paramDefaults.value.minClusterSize
+)
+const resultParamsDiffer = computed(() =>
+  topicSearchResultParamsDiffer(result.value, {
+    threshold: effectiveThreshold.value,
+    minClusterSize: effectiveMinClusterSize.value
+  })
+)
+
+const loadParamsFromBackend = () => {
+  paramDefaults.value = resolveTopicSearchParams(null, g.conf?.topic_search_defaults)
+  const app = (g.conf?.app_fe_setting as any) || {}
+  const resolved = resolveTopicSearchParams(app?.[_PARAMS_SETTING_NAME], g.conf?.topic_search_defaults)
+  threshold.value = resolved.threshold
+  minClusterSize.value = resolved.minClusterSize
+  _lastSavedParamsSig = JSON.stringify([resolved.threshold, resolved.minClusterSize])
+  _lastCachedParamsSig = _lastSavedParamsSig
+  _paramsInitDone.value = true
+}
+
+const saveTopicSearchParamsToBackend = async (p: TopicSearchParams) => {
+  if (g.conf?.is_readonly) return
+  if (!_paramsInitDone.value) return
+  const payload = {
+    threshold: p.threshold,
+    min_cluster_size: p.minClusterSize,
+    updated_at: Date.now()
+  }
+  await setAppFeSettingForce(_PARAMS_SETTING_NAME, payload)
+  if (g.conf?.app_fe_setting) {
+    (g.conf.app_fe_setting as any)[_PARAMS_SETTING_NAME] = payload
+  }
+}
+
+// Cancels a pending save before comparing with the saved state and stores
+// exactly the values its timer was created with (review finding 1), so the
+// stored value and the "last saved" marker never disagree.
+const _paramsSaver = createDebouncedSave<TopicSearchParams>({
+  getValue: () => ({
+    threshold: effectiveThreshold.value,
+    minClusterSize: effectiveMinClusterSize.value
+  }),
+  signature: (v) => JSON.stringify([v.threshold, v.minClusterSize]),
+  save: (v) => saveTopicSearchParamsToBackend(v),
+  getLastSavedSig: () => _lastSavedParamsSig,
+  setLastSavedSig: (sig) => {
+    _lastSavedParamsSig = sig
+  }
+})
+
+const scheduleSaveParams = () => {
+  if (g.conf?.is_readonly) return
+  if (!_paramsInitDone.value) return
+  _paramsSaver.schedule()
+}
+
+// After a value change, re-check the cache for the new values; clustering
+// itself only runs on the Refresh button. The scheduling logic (cancel timer,
+// drop the running query, compare signatures) lives in
+// createScheduledCachedReload so the races of the review findings are testable.
+const _paramsCacheReload = createScheduledCachedReload({
+  getSignature: () => JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value]),
+  getLastCachedSig: () => _lastCachedParamsSig,
+  getRunningSig: () => _runningCachedSig,
+  load: () => loadCached(),
+  onInvalidate: invalidateCachedQuery
+})
+
+const scheduleCachedReload = () => {
+  if (!_paramsInitDone.value) return
+  _paramsCacheReload.schedule()
+}
+
+const resetParamsToDefaults = () => {
+  threshold.value = paramDefaults.value.threshold
+  minClusterSize.value = paramDefaults.value.minClusterSize
+}
+
 const stopJobPoll = () => {
   if (_jobTimer) {
     clearInterval(_jobTimer)
@@ -214,6 +343,7 @@ const pollJob = async () => {
     loading.value = false
     if (st.result) {
       result.value = st.result
+      displayedCacheKey.value = String(st.cache_key || '')
       // The same folders can now have a different graph. Reload only after the result is saved.
       completedJobId.value = id
     }
@@ -228,19 +358,30 @@ const pollJob = async () => {
 const loadCached = async () => {
   if (!scopeCount.value) return
   // best-effort: do not block entering the page
+  const seq = _cacheGuard.start()
+  const sig = JSON.stringify([effectiveThreshold.value, effectiveMinClusterSize.value])
+  _runningCachedSig = sig
+  cacheLoading.value = true
   try {
     const cached = await getClusterIibOutputCached({
-      threshold: threshold.value,
-      min_cluster_size: minClusterSize.value,
+      threshold: effectiveThreshold.value,
+      min_cluster_size: effectiveMinClusterSize.value,
       lang: g.lang,
       folder_paths: scopeFolders.value
     })
+    // Only the newest query counts; a late answer for other values is dropped
+    // (review finding 2).
+    if (!_cacheGuard.isLatest(seq)) return
+    _lastCachedParamsSig = sig
     cacheInfo.value = cached
     if (cached.cache_hit && cached.result) {
       result.value = cached.result
+      displayedCacheKey.value = String(cached.cache_key || '')
     }
   } catch (e) {
     // ignore
+  } finally {
+    if (_cacheGuard.isLatest(seq)) cacheLoading.value = false
   }
 }
 
@@ -251,6 +392,9 @@ const refresh = async () => {
     scopeOpen.value = true
     return
   }
+  // A pending cache answer must not overwrite the fresh job result, and its
+  // loading state must not hang.
+  invalidateCachedQuery()
   stopJobPoll()
   loading.value = true
   job.value = null
@@ -259,8 +403,8 @@ const refresh = async () => {
     // Ensure DB file index is up to date before clustering (so newly added/moved images are included).
     await updateImageData()
     const started = await startClusterIibOutputJob({
-      threshold: threshold.value,
-      min_cluster_size: minClusterSize.value,
+      threshold: effectiveThreshold.value,
+      min_cluster_size: effectiveMinClusterSize.value,
       lang: g.lang,
       folder_paths: scopeFolders.value
     })
@@ -360,9 +504,11 @@ onMounted(() => {
   // 默认不启用任何范围：不自动刷新；但如果后端已持久化范围，则自动拉取一次结果
   void (async () => {
     await loadScopeFromBackend()
+    loadParamsFromBackend()
     if (scopeCount.value) {
       await loadCached()
     }
+    initialLoading.value = false
   })()
 })
 
@@ -382,6 +528,16 @@ watch(
     scheduleSaveScope()
   },
   { deep: true }
+)
+
+// Value changes are remembered and the cache is re-checked for the new values;
+// re-clustering itself only runs from the Refresh button.
+watch(
+  () => [effectiveThreshold.value, effectiveMinClusterSize.value],
+  () => {
+    scheduleSaveParams()
+    scheduleCachedReload()
+  }
 )
 </script>
 
@@ -416,6 +572,7 @@ watch(
         <a-input-number v-model:value="threshold" :min="0.5" :max="0.99" :step="0.01" />
         <span class="label">{{ $t('topicSearchMinClusterSize') }}</span>
         <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
+        <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
         <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
       </div>
     </div>
@@ -471,13 +628,17 @@ watch(
       <a-alert
         type="warning"
         show-icon
-        :message="$t('topicSearchCacheStale')"
         :description="$t('topicSearchCacheStaleDesc')"
       >
-        <template #action>
-          <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
-            {{ $t('topicSearchCacheUpdate') }}
-          </a-button>
+        <!-- Ant Design Vue renders only the message/description/icon slots of
+             a-alert, so the button goes into the message next to the text. -->
+        <template #message>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span>{{ $t('topicSearchCacheStale') }}</span>
+            <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
+              {{ $t('topicSearchCacheUpdate') }}
+            </a-button>
+          </div>
         </template>
       </a-alert>
       <a-button
@@ -541,6 +702,24 @@ watch(
       <a-progress :percent="jobPercent" size="small" style="margin-top: 8px;" />
     </div>
 
+    <!-- Result belongs to other parameter values -->
+    <a-alert
+      v-if="result && result.clusters.length > 0 && resultParamsDiffer && !jobRunning && activeTab === 'clusters'"
+      type="info"
+      show-icon
+      style="margin: 10px 0 0 0;"
+    >
+      <!-- Same slot limitation as the stale cache banner above. -->
+      <template #message>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>{{ $t('topicSearchResultParamsDiffer') }}</span>
+          <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
+            {{ $t('topicSearchCacheUpdate') }}
+          </a-button>
+        </div>
+      </template>
+    </a-alert>
+
     <!-- View Switcher -->
     <div style="margin : 10px 0; display: flex; align-items: center; gap: 8px;">
       <span style="font-size: 13px; color: #666;">{{ $t('topicSearchViewLabel') }}</span>
@@ -555,7 +734,7 @@ watch(
 
     <!-- Cluster Cards View -->
     <div v-if="activeTab === 'clusters'">
-      <a-spin :spinning="loading">
+      <a-spin :spinning="loading || cacheLoading || initialLoading">
         <div v-if="qResult" style="margin-top: 10px;">
           <a-alert
             type="info"
@@ -573,7 +752,7 @@ watch(
           </div>
         </div>
 
-        <div class="empty" v-else>
+        <div class="empty" v-else-if="!cacheLoading && !initialLoading">
         <a-alert
           type="info"
           show-icon
@@ -619,9 +798,10 @@ watch(
     <!-- Tag Graph View -->
     <div v-else-if="activeTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
       <TagRelationGraph
-        :key="completedJobId"
+        :key="`${displayedCacheKey}:${completedJobId}`"
         :folders="scopeFolders"
         :lang="g.lang"
+        :topic-cluster-cache-key="displayedCacheKey"
         @search-tag="handleSearchTag"
         @open-cluster="openClusterFromGraph"
       />

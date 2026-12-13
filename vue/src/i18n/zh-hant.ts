@@ -65,6 +65,8 @@ export const zhHant: Partial<IIBI18nMap> = {
   topicSearchCacheUpdate: '更新快取',
   topicSearchCacheHit: '已顯示快取結果',
   topicSearchCacheHitDesc: '顯示之前的快取主題。點擊更新重新生成。',
+  topicSearchResetDefaults: '預設',
+  topicSearchResultParamsDiffer: '顯示的結果使用了不同的閾值 / 最小組值。',
   topicSearchCollapse: '收合',
   topicSearchExpand: '展開',
 
