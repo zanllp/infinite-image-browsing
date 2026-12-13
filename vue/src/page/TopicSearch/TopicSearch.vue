@@ -188,6 +188,17 @@ const scopeFolders = computed(() => (selectedFolders.value ?? []).filter(Boolean
 
 const clusters = computed(() => result.value?.clusters ?? [])
 
+// Subtitle under the toolbar title row: the counts as one sentence instead
+// of three colored tags, like the summary of Image Groups and Variants.
+const summaryText = computed(() =>
+  result.value
+    ? t('topicSearchSummary', {
+        images: t('topicSearchImageCount', result.value.count),
+        topics: t('topicSearchTopicCount', result.value.clusters.length)
+      })
+    : ''
+)
+
 const loadScopeFromBackend = async () => {
   if (_scopeInitDone.value) return
   try {
@@ -564,23 +575,44 @@ watch(
 <template>
   <div class="topic-search">
     <div class="toolbar">
-      <div class="left">
+      <div class="toolbar-row">
         <div class="title">
           <span class="icon">🧠</span>
           <span>{{ $t('topicSearchTitle') }}</span>
         </div>
-        <a-tag v-if="result" color="blue">{{ $t('topicSearchImageCount', result.count) }}</a-tag>
-        <a-tag v-if="result" color="geekblue">{{ $t('topicSearchTopicCount', [result.clusters.length]) }}</a-tag>
-        <a-tag v-if="result" color="default">{{ $t('topicSearchNoiseCount', [result.noise.length]) }}</a-tag>
-      </div>
-      <div class="right">
+        <a-tooltip :title="$t('topicSearchRequirementsTitle')">
+          <a-button size="small" @click="toggleRequirements">
+            <template #icon><InfoCircleOutlined /></template>
+          </a-button>
+        </a-tooltip>
+        <a-radio-group v-model:value="activeTab" button-style="solid" :disabled="!result">
+          <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
+          <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
+        </a-radio-group>
+        <div class="spacer" />
         <a-button @click="scopeOpen = true">
           {{ $t('topicSearchScope') }}
           <span v-if="scopeCount" style="opacity: 0.75;">（{{ scopeCount }}）</span>
         </a-button>
+        <div class="group">
+          <span class="label">{{ $t('topicSearchThreshold') }}</span>
+          <a-input-number v-model:value="threshold" :min="0.5" :max="0.99" :step="0.01" />
+        </div>
+        <div class="group">
+          <span class="label">{{ $t('topicSearchMinClusterSize') }}</span>
+          <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
+        </div>
+        <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
+        <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
+      </div>
+      <div v-if="result" class="summary">
+        {{ summaryText }}
+        <span v-if="result.noise.length > 0" class="note">· {{ $t('topicSearchNoiseCount', [result.noise.length]) }}</span>
+      </div>
+      <div class="toolbar-row">
         <a-input
           v-model:value="query"
-          style="width: min(420px, 72vw);"
+          class="search-input"
           :placeholder="$t('topicSearchQueryPlaceholder')"
           :disabled="qLoading"
           @keydown.enter="runQuery"
@@ -588,17 +620,6 @@ watch(
         />
         <a-button :loading="qLoading" @click="runQuery">{{ $t('search') }}</a-button>
         <a-button v-if="qResult?.results?.length" @click="openQueryResult">{{ $t('topicSearchOpenResults') }}</a-button>
-        <span class="label">{{ $t('topicSearchThreshold') }}</span>
-        <a-input-number v-model:value="threshold" :min="0.5" :max="0.99" :step="0.01" />
-        <span class="label">{{ $t('topicSearchMinClusterSize') }}</span>
-        <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
-        <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
-        <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
-        <a-tooltip :title="$t('topicSearchRequirementsTitle')">
-          <a-button size="small" @click="toggleRequirements">
-            <template #icon><InfoCircleOutlined /></template>
-          </a-button>
-        </a-tooltip>
       </div>
     </div>
 
@@ -745,14 +766,6 @@ watch(
       </template>
     </a-alert>
 
-    <!-- View Switcher -->
-    <div style="margin : 10px 0; display: flex; align-items: center; gap: 8px;">
-      <a-radio-group v-model:value="activeTab" button-style="solid" :disabled="!result">
-        <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
-        <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
-      </a-radio-group>
-    </div>
-
     <!-- Cluster Cards View -->
     <div v-if="displayedTab === 'clusters'">
       <a-spin :spinning="loading || cacheLoading || initialLoading">
@@ -875,18 +888,19 @@ watch(
 
 .toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   padding: 10px 12px;
   background: var(--zp-primary-background);
   border-radius: 12px;
 }
 
-.left {
+/* Each row wraps only between the groups; the groups themselves stay intact. */
+.toolbar-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 8px 12px;
+  flex-wrap: wrap;
 }
 
 .title {
@@ -894,17 +908,40 @@ watch(
   align-items: center;
   gap: 8px;
   font-weight: 700;
+  white-space: nowrap;
 }
 
-.right {
+/* Label and field of one parameter stay together. */
+.group {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.spacer {
+  flex: 1 1 0;
 }
 
 .label {
   color: #888;
+}
+
+.summary {
+  font-size: 12px;
+  opacity: 0.8;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  opacity: 0.85;
+  margin-left: 6px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .guide {
