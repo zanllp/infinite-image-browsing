@@ -1,1 +1,0 @@
-import{Ka as e,Ma as t,bt as n,ja as r,ka as i,u as a}from"./index-ButYPseN.js";var o={class:`img-sli-container`},s=n(t({__name:`ImgSliPagePane`,props:{paneIdx:{},tabIdx:{},left:{},right:{}},setup(t){return(n,s)=>(e(),i(`div`,o,[r(a,{left:t.left,right:t.right},null,8,[`left`,`right`])]))}}),[[`__scopeId`,`data-v-ec71de83`]]);export{s as default};
