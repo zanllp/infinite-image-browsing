@@ -2,6 +2,19 @@
 
 # Changelog
 
+## 2026-12-14
+### ✨ [v1.13.0](./docs/releases/v1.13.0.md) · Topic Search remembers your settings
+Reopen **Natural Language Categorization & Search** to pick up where you left off. IIB remembers the threshold and minimum cluster size. Change either value to see matching cached results. The tag graph follows the same results as the cards.
+
+IIB also remembers whether you were viewing **Clusters** or **Tag Graph**. If there are no topics, you'll see Quick Start until topics are available again. Click the info button next to the title to review the requirements at any time.
+
+If there's no match, you can keep browsing the previous results or click **Update cache** to run the analysis again. Click **Default** to restore the server defaults.
+
+## 2026-12-13
+### 🐛 Media playback and desktop icon
+- Closing an audio or video preview releases the media so pressing Play on your keyboard won't restart it.
+- The desktop app and browser tab now share a new icon.
+
 ## 2026-12-12
 ### ✨ Keep image details beside the grid
 Open an image in full-screen preview and click **Pin to workspace**. Close the preview and the info panel stays on the right, shared across tabs and split panes. It hides temporarily in TikTok view. [#1052](https://github.com/zanllp/infinite-image-browsing/issues/1052)
