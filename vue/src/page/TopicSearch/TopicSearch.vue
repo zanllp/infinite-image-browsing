@@ -628,13 +628,17 @@ watch(
       <a-alert
         type="warning"
         show-icon
-        :message="$t('topicSearchCacheStale')"
         :description="$t('topicSearchCacheStaleDesc')"
       >
-        <template #action>
-          <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
-            {{ $t('topicSearchCacheUpdate') }}
-          </a-button>
+        <!-- Ant Design Vue renders only the message/description/icon slots of
+             a-alert, so the button goes into the message next to the text. -->
+        <template #message>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span>{{ $t('topicSearchCacheStale') }}</span>
+            <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
+              {{ $t('topicSearchCacheUpdate') }}
+            </a-button>
+          </div>
         </template>
       </a-alert>
       <a-button
@@ -703,13 +707,16 @@ watch(
       v-if="result && result.clusters.length > 0 && resultParamsDiffer && !jobRunning && activeTab === 'clusters'"
       type="info"
       show-icon
-      :message="$t('topicSearchResultParamsDiffer')"
       style="margin: 10px 0 0 0;"
     >
-      <template #action>
-        <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
-          {{ $t('topicSearchCacheUpdate') }}
-        </a-button>
+      <!-- Same slot limitation as the stale cache banner above. -->
+      <template #message>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>{{ $t('topicSearchResultParamsDiffer') }}</span>
+          <a-button size="small" :loading="loading || jobRunning" :disabled="g.conf?.is_readonly" @click="refresh">
+            {{ $t('topicSearchCacheUpdate') }}
+          </a-button>
+        </div>
       </template>
     </a-alert>
 
