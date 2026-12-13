@@ -16,6 +16,7 @@ import { useGlobalStore } from '@/store/useGlobalStore'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { uniqueId } from 'lodash-es'
 import { message } from 'ant-design-vue'
+import type { RadioChangeEvent } from 'ant-design-vue'
 import { isTauri } from '@/util/env'
 import { InfoCircleOutlined } from '@/icon'
 import { useLocalStorage } from '@vueuse/core'
@@ -145,6 +146,12 @@ const qResult = ref<PromptSearchResp | null>(null)
 const _ACTIVE_TAB_LS_KEY = 'iib_topic_search_active_tab_v1'
 const activeTab = useLocalStorage<'clusters' | 'graph'>(_ACTIVE_TAB_LS_KEY, 'clusters')
 const displayedTab = computed(() => (result.value ? activeTab.value : 'clusters'))
+// The switcher shows the displayed view, not the remembered one: without a
+// result it stays locked on clusters. A switch only happens with a result
+// and writes the chosen view; the remembered choice stays stored.
+const onViewChange = (e: RadioChangeEvent) => {
+  activeTab.value = e.target.value as 'clusters' | 'graph'
+}
 
 const scopeOpen = ref(false)
 const selectedFolders = ref<string[]>([])
@@ -578,14 +585,14 @@ watch(
       <div class="toolbar-row">
         <div class="title">
           <span class="icon">🧠</span>
-          <span>{{ $t('topicSearchTitle') }}</span>
+          <span class="title-text">{{ $t('topicSearchTitle') }}</span>
         </div>
         <a-tooltip :title="$t('topicSearchRequirementsTitle')">
-          <a-button size="small" @click="toggleRequirements">
+          <a-button size="small" :aria-label="$t('topicSearchRequirementsTitle')" @click="toggleRequirements">
             <template #icon><InfoCircleOutlined /></template>
           </a-button>
         </a-tooltip>
-        <a-radio-group v-model:value="activeTab" button-style="solid" :disabled="!result">
+        <a-radio-group :value="displayedTab" button-style="solid" :disabled="!result" @change="onViewChange">
           <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
           <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
         </a-radio-group>
@@ -908,6 +915,14 @@ watch(
   align-items: center;
   gap: 8px;
   font-weight: 700;
+  /* Shrinks with an ellipsis in narrow panes instead of overflowing the card. */
+  min-width: 0;
+}
+
+.title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
