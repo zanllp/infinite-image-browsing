@@ -17,6 +17,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { uniqueId } from 'lodash-es'
 import { message } from 'ant-design-vue'
 import { isTauri } from '@/util/env'
+import { InfoCircleOutlined } from '@/icon'
 import { useLocalStorage } from '@vueuse/core'
 import TagRelationGraph from './TagRelationGraph.vue'
 import {
@@ -54,8 +55,23 @@ const embeddingBuilt = ref(false)  // Track if embeddings are already built
 const _REQS_LS_KEY = 'iib_topic_search_hide_requirements_v1'
 // true = show requirements; false = hidden
 const showRequirements = useLocalStorage<boolean>(_REQS_LS_KEY, true)
+// The box shows on its own only on the first visit: loading finished, no
+// result loaded yet and it was not closed. While loading it stays closed,
+// like the quick-start guide, so it does not flash on every open and the
+// layout does not jump. The info button in the toolbar brings it back.
+const requirementsOpen = ref(false)
+const showRequirementsBox = computed(
+  () => requirementsOpen.value || (showRequirements.value && !initialLoading.value && !cacheLoading.value && !result.value)
+)
 const hideRequirements = () => {
   showRequirements.value = false
+  requirementsOpen.value = false
+}
+// The info button: with the box open it closes it like the close cross,
+// closed it opens it.
+const toggleRequirements = () => {
+  if (showRequirementsBox.value) hideRequirements()
+  else requirementsOpen.value = true
 }
 
 // Cache result collapsed state
@@ -574,6 +590,11 @@ watch(
         <a-input-number v-model:value="minClusterSize" :min="1" :max="50" :step="1" />
         <a-button size="small" @click="resetParamsToDefaults">{{ $t('topicSearchResetDefaults') }}</a-button>
         <a-button type="primary" ghost :loading="loading" :disabled="g.conf?.is_readonly" @click="refresh">{{ $t('refresh') }}</a-button>
+        <a-tooltip :title="$t('topicSearchRequirementsTitle')">
+          <a-button size="small" @click="toggleRequirements">
+            <template #icon><InfoCircleOutlined /></template>
+          </a-button>
+        </a-tooltip>
       </div>
     </div>
 
@@ -586,7 +607,7 @@ watch(
     />
 
     <a-alert
-      v-if="showRequirements"
+      v-if="showRequirementsBox"
       type="info"
       show-icon
       closable
