@@ -96,7 +96,6 @@ export const zhHans = {
   topicSearchTopicCount: '主题 {0}',
   topicSearchNoiseCount: '噪声 {0}',
   topicSearchNoResults: '暂无结果',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   success: '成功',

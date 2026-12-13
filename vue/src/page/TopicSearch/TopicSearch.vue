@@ -139,8 +139,12 @@ const query = ref('')
 const qLoading = ref(false)
 const qResult = ref<PromptSearchResp | null>(null)
 
-// Tab control
-const activeTab = ref<'clusters' | 'graph'>('clusters')
+// Tab control; the chosen view is remembered like the other switches of the
+// page. It only applies while a result is there: without one the clusters
+// view shows (spinner or guide), never the graph's error box.
+const _ACTIVE_TAB_LS_KEY = 'iib_topic_search_active_tab_v1'
+const activeTab = useLocalStorage<'clusters' | 'graph'>(_ACTIVE_TAB_LS_KEY, 'clusters')
+const displayedTab = computed(() => (result.value ? activeTab.value : 'clusters'))
 
 const scopeOpen = ref(false)
 const selectedFolders = ref<string[]>([])
@@ -743,18 +747,14 @@ watch(
 
     <!-- View Switcher -->
     <div style="margin : 10px 0; display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 13px; color: #666;">{{ $t('topicSearchViewLabel') }}</span>
-      <a-switch
-        v-model:checked="activeTab"
-        :checked-value="'graph'"
-        :un-checked-value="'clusters'"
-        :checked-children="$t('topicSearchViewTagGraph')"
-        :un-checked-children="$t('topicSearchViewClusters')"
-      />
+      <a-radio-group v-model:value="activeTab" button-style="solid" :disabled="!result">
+        <a-radio-button value="clusters">{{ $t('topicSearchViewClusters') }}</a-radio-button>
+        <a-radio-button value="graph">{{ $t('topicSearchViewTagGraph') }}</a-radio-button>
+      </a-radio-group>
     </div>
 
     <!-- Cluster Cards View -->
-    <div v-if="activeTab === 'clusters'">
+    <div v-if="displayedTab === 'clusters'">
       <a-spin :spinning="loading || cacheLoading || initialLoading">
         <div v-if="qResult" style="margin-top: 10px;">
           <a-alert
@@ -817,7 +817,7 @@ watch(
     </div>
 
     <!-- Tag Graph View -->
-    <div v-else-if="activeTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
+    <div v-else-if="displayedTab === 'graph'" style="height: calc(100vh - 300px); min-height: 600px;">
       <TagRelationGraph
         :key="`${displayedCacheKey}:${completedJobId}`"
         :folders="scopeFolders"

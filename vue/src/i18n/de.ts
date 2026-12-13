@@ -124,7 +124,6 @@ export const de: Partial<IIBI18nMap> = {
   topicSearchTopicCount: 'Themen {0}',
   topicSearchNoiseCount: 'Ohne Thema {0}',
   topicSearchNoResults: 'Keine Ergebnisse',
-  topicSearchViewLabel: 'Ansicht:',
   topicSearchViewTagGraph: 'Tag-Graph',
   topicSearchViewClusters: 'Cluster',
   'auto.refreshed': 'Automatische Aktualisierung erfolgreich durchgeführt!',

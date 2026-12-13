@@ -46,12 +46,6 @@ const EXPECTED = {
     'zh-hant': '暫無結果',
   },
   // View switcher: the page had these in English; the Chinese locales keep that wording.
-  topicSearchViewLabel: {
-    'zh-hans': 'View:',
-    en: 'View:',
-    de: 'Ansicht:',
-    'zh-hant': 'View:',
-  },
   topicSearchViewTagGraph: {
     'zh-hans': 'Tag Graph',
     en: 'Tag Graph',
@@ -135,7 +129,7 @@ test('locale files carry the topic search texts', async (t) => {
 })
 
 test('topic search toolbar labels come from the locale files', () => {
-  const { texts, attrs, interps, binds } = collectTemplate('TopicSearch.vue')
+  const { texts, attrs, interps } = collectTemplate('TopicSearch.vue')
   // the view switcher no longer hardcodes its label or the switch children
   assert.ok(!texts.some(t => t.includes('View:')), 'static View: label')
   assert.ok(!attrs.some(a => a.name === 'checked-children'), 'static checked-children attribute')
@@ -144,12 +138,9 @@ test('topic search toolbar labels come from the locale files', () => {
   assert.equal(countInterps(interps, /\$t\('topicSearchImageCount',\s*result\.count\)/), 1, 'image count interpolation')
   assert.equal(countInterps(interps, /\$t\('topicSearchTopicCount',\s*\[\s*result\.clusters\.length\s*\]\s*\)/), 1, 'topic count interpolation')
   assert.equal(countInterps(interps, /\$t\('topicSearchNoiseCount',\s*\[\s*result\.noise\.length\s*\]\s*\)/), 1, 'noise count interpolation')
-  assert.equal(countInterps(interps, /\$t\('topicSearchViewLabel'\)/), 1, 'view label interpolation')
-  // the switch labels are bound through $t
-  const checked = binds.find(b => b.arg === 'checked-children')
-  const unchecked = binds.find(b => b.arg === 'un-checked-children')
-  assert.ok(checked && /\$t\('topicSearchViewTagGraph'\)/.test(checked.exp), 'checked-children bound through $t')
-  assert.ok(unchecked && /\$t\('topicSearchViewClusters'\)/.test(unchecked.exp), 'un-checked-children bound through $t')
+  // the radio labels read through $t
+  assert.equal(countInterps(interps, /\$t\('topicSearchViewClusters'\)/), 1, 'clusters label interpolation')
+  assert.equal(countInterps(interps, /\$t\('topicSearchViewTagGraph'\)/), 1, 'tag graph label interpolation')
 })
 
 test('topic search grid empty hint comes from the locale files', () => {

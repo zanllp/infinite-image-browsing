@@ -98,7 +98,6 @@ export const zhHant: Partial<IIBI18nMap> = {
   topicSearchTopicCount: '主題 {0}',
   topicSearchNoiseCount: '噪聲 {0}',
   topicSearchNoResults: '暫無結果',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   clearCacheIfNotTakeEffect: '如果更改沒有生效，請嘗試清理頁面緩存',

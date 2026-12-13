@@ -98,7 +98,6 @@ export const en: IIBI18nMap = {
   topicSearchTopicCount: 'Topics {0}',
   topicSearchNoiseCount: 'Noise {0}',
   topicSearchNoResults: 'No results',
-  topicSearchViewLabel: 'View:',
   topicSearchViewTagGraph: 'Tag Graph',
   topicSearchViewClusters: 'Clusters',
   success: 'Success',
