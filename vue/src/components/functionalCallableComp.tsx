@@ -130,6 +130,7 @@ const openMediaModalImpl = (
     return !!tagStore.tagMap.get(file.fullpath)?.some(v => v.id === id)
   }
   const videoRef = ref<HTMLVideoElement | null>(null)
+  const audioRef = ref<HTMLAudioElement | null>(null)
   // 网格里通常已经探测过，直接复用；否则等 loadedmetadata
   const videoDuration = ref(mediaType === 'video' ? getCachedVideoDuration(file) ?? 0 : 0)
   const imageGenInfo = ref('')
@@ -271,7 +272,7 @@ const openMediaModalImpl = (
         ) : (
           <>
             <div style={{ fontSize: '80px', marginBottom: '16px' }}>🎵</div>
-            <audio style={{ width: '100%', maxWidth: '500px' }} src={toStreamAudioUrl(file)} controls autoplay></audio>
+            <audio ref={audioRef} style={{ width: '100%', maxWidth: '500px' }} src={toStreamAudioUrl(file)} controls autoplay></audio>
           </>
         )}
 
@@ -378,6 +379,14 @@ const openMediaModalImpl = (
       </div>
     ),
     maskClosable: true,
+    afterClose() {
+      const media = videoRef.value ?? audioRef.value
+      if (!media) return
+      // 仅暂停仍可能被系统媒体键恢复播放，关闭时卸载媒体源。
+      media.pause()
+      media.removeAttribute('src')
+      media.load()
+    },
     wrapClassName: mediaType === 'video' ? 'hidden-antd-btns-modal iib-video-modal' : 'hidden-antd-btns-modal'
   })
 }
