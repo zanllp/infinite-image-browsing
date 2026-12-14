@@ -15,6 +15,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -30,6 +31,7 @@ from fastapi.testclient import TestClient
 
 from scripts.iib import api as iib_api
 from scripts.iib.db.datamodel import DataBase
+from scripts.iib.tool import get_sd_webui_conf
 
 API = "/infinite_image_browsing"
 
@@ -103,14 +105,35 @@ class PathTrustTest(unittest.TestCase):
             outdir_samples=self.workdir,
         )
         sibling = os.path.join(self.workdir, "sca")
-        iib_api.mem["all_scanned_paths"] = []
-        with patch.dict("sys.modules", {"modules.shared": SimpleNamespace(opts=opts)}):
+        with patch.dict(iib_api.mem, all_scanned_paths=[], extra_paths=[]), patch.dict(
+            "sys.modules", {"modules.shared": SimpleNamespace(opts=opts)}
+        ):
             r = _client.post(API + "/check_path_exists", json={"paths": [self.scan, sibling]})
             self.assertEqual(r.json(), {self.scan: True, sibling: False})
             listing = _client.get(API + "/files", params={"folder_path": self.scan})
             self.assertEqual(listing.status_code, 200)
             self.assertEqual([f["name"] for f in listing.json()["files"]], ["clip.txt"])
         self.assertEqual(opts.data, {"outdir_samples": ""})
+
+    def test_webui_default_lookup_failure_preserves_saved_and_later_options(self):
+        class ForkOptions(SimpleNamespace):
+            @property
+            def outdir_txt2img_samples(self):
+                raise RuntimeError("default unavailable")
+
+        saved = {"outdir_samples": "", "outdir_grids": self.workdir}
+        opts = ForkOptions(
+            data=saved.copy(),
+            outdir_img2img_samples=Path(self.scan),
+            outdir_extras_samples=self.scan,
+            outdir_samples=self.workdir,
+            outdir_grids=self.scan,
+        )
+        with patch.dict("sys.modules", {"modules.shared": SimpleNamespace(opts=opts)}):
+            conf = get_sd_webui_conf()
+
+        self.assertEqual(conf, {**saved, "outdir_extras_samples": self.scan})
+        self.assertEqual(opts.data, saved)
 
     def test_file_endpoint_rejects_prefix_sibling(self):
         r = _client.get(API + "/file", params={"path": os.path.join(self.workdir, "sca"), "t": "1"})

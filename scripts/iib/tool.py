@@ -177,8 +177,12 @@ def get_sd_webui_conf(**kwargs):
         conf = opts.data.copy()
         for key in sd_img_dirs:
             if key not in conf:
-                path = getattr(opts, key, None)
-                if path is not None:
+                try:
+                    path = getattr(opts, key, None)
+                except Exception:
+                    # A fork's failing default must not discard saved settings.
+                    continue
+                if isinstance(path, str):
                     conf[key] = path
         return conf
     except:
