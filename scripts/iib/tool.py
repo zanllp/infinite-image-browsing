@@ -595,11 +595,13 @@ def read_sd_webui_gen_info_from_image(image: Image, path="") -> str:
 re_param_code = r'\s*([\w ]+):\s*("(?:\\"[^,]|\\"|\\|[^\"])+"|[^,]*)(?:,|$)'
 re_param = re.compile(re_param_code)
 re_imagesize = re.compile(r"^(\d+)x(\d+)$")
-re_lora_prompt = re.compile(r"<lora:([\w_\s.-]+)(?::([\d.]+))*>", re.IGNORECASE)
+re_lora_prompt = re.compile(r"<lora:([\w_\s.-]+)(?::(-?[\d.]+))*>", re.IGNORECASE)
 re_lora_extract = re.compile(r"([\w_\s.-]+)(?:\d+)?")
-re_lyco_prompt = re.compile(r"<lyco:([\w_\s.]+):([\d.]+)>", re.IGNORECASE)
+re_lyco_prompt = re.compile(r"<lyco:([\w_\s.]+):(-?[\d.]+)>", re.IGNORECASE)
 re_parens = re.compile(r"[\\/\[\](){}]+")
 re_lora_white_symbol= re.compile(r">\s+")
+# a hyphen, except the minus sign of a negative weight such as <lora:name:-0.5>
+re_hyphen = re.compile(r"(?<!:)-|-(?![\d.])")
     
 
 def lora_extract(lora: str):
@@ -613,7 +615,8 @@ def lora_extract(lora: str):
 def parse_prompt(x: str):
     x = re.sub(r'\sBREAK\s', ' , BREAK , ', x)
     x = re.sub(re_lora_white_symbol, "> , ", x)
-    x = x.replace("，", ",").replace("-", " ").replace("_", " ")
+    x = x.replace("，", ",").replace("_", " ")
+    x = re.sub(re_hyphen, " ", x)
     x = re.sub(re_parens, "", x)
     tag_list = [x.strip() for x in x.split(",")]
     res = []
