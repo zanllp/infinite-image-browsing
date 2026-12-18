@@ -134,8 +134,8 @@ def _merge_loras(info: dict, text_loras) -> list:
     """
     The LoRA list for IIB's indexer (``[{"name", "value"}]``): the graph's LoRAs
     first, then those IIB found as ``<lora:…>`` tags in the prompt text, de-duplicated
-    by lower-case name. IIB's own tag regex misses negative weights and names with
-    characters like ``+`` or ``'``, so the graph's LoRAs are not left to it.
+    by lower-case name. IIB's own tag regex misses names with characters like
+    ``+`` or ``'``, so the graph's LoRAs are not left to it.
     """
     merged, seen = [], set()
     graph = [{"name": _iib_lora_name(stem), "value": w} for stem, w in graphwalk.lora_entries(info)]
