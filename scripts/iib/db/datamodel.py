@@ -1012,10 +1012,16 @@ class Tag:
         self.display_name = tags_translate.get(name)
 
     @staticmethod
-    def validate_tag_name(name: str):
+    def validate_tag_name(name: str, tag_type: str):
         if not name:
             return None
-        
+
+        # Keep resource names intact. Truncation could merge distinct resources.
+        if tag_type in {
+            "Model", "lora", "lyco", "Refiner", "Sampler", "Hires upscaler", "Postprocess upscaler",
+        }:
+            return "INVALID_TAG_NAME_TOO_LONG" if len(name) > 512 else None
+
         # Check if name starts with Chinese characters
         if len(name) > 0 and '\u4e00' <= name[0] <= '\u9fff':
             # Chinese starts: max 12 characters
@@ -1098,7 +1104,7 @@ class Tag:
         assert name and type
 
         # Validate tag name
-        error_name = cls.validate_tag_name(name)
+        error_name = cls.validate_tag_name(name, type)
         if error_name:
             # Return None for invalid tag names
             return None
