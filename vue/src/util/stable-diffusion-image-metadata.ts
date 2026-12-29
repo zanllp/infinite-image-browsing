@@ -232,15 +232,17 @@ export function parse(parameters: string): ImageMeta {
   let match;
   while ((match = regex.exec(detailsLine)) !== null) {
     let k = match[1];
-    // a quoted value is a JSON string literal; only text starting with { or [ becomes structure
+    // a quoted value is a JSON string literal; only text starting with { or [ becomes structure. Anything else stays
+    // as written: as a number, the hash 925997e9 would turn into 925997000000000 and a long seed would be rounded
     let v = match[2].replace(/\\(.)/g, '$1');
-    let structured = true;
+    let structured = /^\s*[{[]/.test(v);
     if (match[2].startsWith('"')) {
       try {
         v = JSON.parse(match[2]);
         structured = /^\s*[{[]/.test(v);
       } catch (e) {
         // not a valid literal: keep the current path
+        structured = true;
       }
     }
     if (!k) continue;

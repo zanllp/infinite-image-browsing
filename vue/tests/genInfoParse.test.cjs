@@ -52,6 +52,20 @@ test('quoted plain text stays text', () => {
   strict.equal(parsed['Other'], 'a "b", c')
 })
 
+test('unquoted text that looks like a number stays as written', () => {
+  const parsed = parse('Steps: 20, CFG scale: 7.0, Seed: 12345678901234567891, Model hash: 925997e9, Model: 2.10, VAE hash: 12345678\nprompt\nNegative prompt: none')
+  strict.equal(parsed.cfgScale, '7.0')
+  strict.equal(parsed.seed, '12345678901234567891')
+  strict.equal(parsed['Model hash'], '925997e9')
+  strict.equal(parsed['Model'], '2.10')
+  strict.equal(parsed['VAE hash'], '12345678')
+  // the prompt editor saves this text
+  strict.equal(quoteGenInfoValue(parsed['Model hash']), '925997e9')
+  // the computed fields copy the model hash
+  strict.equal(parsed.hashes.model, '925997e9')
+  same(parsed.resources, [{ type: 'model', name: '2.10', hash: '925997e9' }])
+})
+
 test('an invalid quoted literal keeps the current value', () => {
   const parsed = parse('Steps: 30, Path: "C:\\path", BadJson: "{a: 1}"\nprompt\nNegative prompt: none')
   strict.equal(parsed['Path'], 'C:path')
