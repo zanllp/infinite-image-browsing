@@ -3,6 +3,8 @@ import time
 from contextlib import closing
 from typing import Callable, Dict, List, Optional
 
+from PIL import Image
+
 from scripts.iib.db.datamodel import (
     Image as DbImg,
     Tag,
@@ -31,6 +33,20 @@ from scripts.iib.parsers.index import parse_image_info
 from scripts.iib.plugin import plugin_inst_map
 from scripts.iib.auto_tag import AutoTagMatcher
 from scripts.iib.userdata import apply_pending_user_tags
+
+
+def _edited_params(img: DbImg) -> ImageGenerationParams:
+    """重建时以库中保存的编辑内容为准，只从图片文件读取实际尺寸。"""
+    params = parse_generation_parameters(img.exif, from_editor=True)
+    if get_video_type(img.path):
+        params["meta"]["Source Identifier"] = "Video Tags"
+    elif is_image_file(img.path):
+        try:
+            with Image.open(img.path) as source:
+                params["meta"]["final_width"], params["meta"]["final_height"] = source.size
+        except (OSError, Image.DecompressionBombError) as e:
+            logger.warning("Could not read image size for %s: %s", img.path, e)
+    return ImageGenerationParams(meta=params["meta"], pos_prompt=params["pos_prompt"], extra=params)
 
 
 # 定义一个函数来获取图片文件的EXIF数据
@@ -120,12 +136,10 @@ def build_single_img_idx(conn, file_path, is_rebuild, safe_save_img_tag, on_new_
     """
     img = DbImg.get(conn, file_path)
 
-    if img and is_rebuild and img.exif_edited:
-        logger.info(f"Image {file_path} has been manually edited, skipping rebuild.")
-        return False
-
-    parsed_params = None
-    if is_rebuild:
+    if is_rebuild and img and img.exif_edited:
+        # 全量重建已经清除了自动标签，也要为手动编辑过的文件重新建立标签。
+        parsed_params = _edited_params(img)
+    elif is_rebuild:
         info = get_exif_data(file_path)
         parsed_params = info.params
         if not img:
