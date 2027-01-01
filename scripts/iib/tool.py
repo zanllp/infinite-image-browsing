@@ -172,7 +172,19 @@ def get_sd_webui_conf(**kwargs):
     try:
         from modules.shared import opts
 
-        return opts.data
+        # WebUI may only persist overrides in opts.data. Resolve missing output
+        # directories through its option defaults without changing host settings.
+        conf = opts.data.copy()
+        for key in sd_img_dirs:
+            if key not in conf:
+                try:
+                    path = getattr(opts, key, None)
+                except Exception:
+                    # A fork's failing default must not discard saved settings.
+                    continue
+                if isinstance(path, str):
+                    conf[key] = path
+        return conf
     except:
         pass
     try:
