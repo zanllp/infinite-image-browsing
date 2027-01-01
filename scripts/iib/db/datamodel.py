@@ -1596,12 +1596,15 @@ class ExtraPath:
                 sql = "DELETE FROM extra_path WHERE path = ?"
                 cur.execute(sql, (path,))
 
-            if path not in img_search_dirs:
+            # Another type or the configuration may still have the folder scanned,
+            # its images and their custom tags have to stay then
+            still_scanned = bool(new_types) or path in img_search_dirs
+            if not still_scanned:
                 Folder.remove_folder(conn, path)
             conn.commit()
 
             # Clean up orphaned images that are no longer under any scanned path
-            if all_scanned_paths:
+            if all_scanned_paths and not still_scanned:
                 remaining_paths = [
                     os.path.normpath(p) for p in all_scanned_paths
                     if os.path.normpath(p) != path

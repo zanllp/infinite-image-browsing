@@ -2001,7 +2001,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             conn,
             path,
             extra_path.types,
-            img_search_dirs=get_img_search_dirs(),
+            img_search_dirs=get_img_search_dirs() + kwargs.get("extra_paths_cli", []),
             all_scanned_paths=mem["all_scanned_paths"],
         )
         update_extra_paths(conn)

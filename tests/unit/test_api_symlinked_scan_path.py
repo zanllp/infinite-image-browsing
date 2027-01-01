@@ -28,7 +28,7 @@ from PIL import Image
 
 from scripts.iib import api as iib_api
 from scripts.iib.db.datamodel import DataBase, ExtraPath, Image as DbImg, ImageTag, Tag
-from scripts.iib.db.update_image_data import update_image_data
+from scripts.iib.db.update_image_data import rebuild_image_index, update_image_data
 
 API = "/infinite_image_browsing"
 DB_API = API + "/db"
@@ -74,7 +74,9 @@ def _link_dir(target, link):
         os.symlink(target, link)
 
 
-class SymlinkedScanPathTest(unittest.TestCase):
+class _LinkedFolderCase(unittest.TestCase):
+    """A folder "real" with one image, and "link" pointing to it. Nothing is configured yet."""
+
     def setUp(self):
         # resolved, so that the link below is the only one in the path
         self.workdir = os.path.realpath(tempfile.mkdtemp(dir=_TMP_ROOT))
@@ -84,22 +86,29 @@ class SymlinkedScanPathTest(unittest.TestCase):
         Image.new("RGB", (8, 8), "red").save(os.path.join(self.real, "a.png"))
         _link_dir(self.real, self.link)
         self.img = os.path.join(self.link, "a.png")
+        self.real_img = os.path.join(self.real, "a.png")
 
-        self._saved_mem = {k: iib_api.mem[k] for k in ("all_scanned_paths", "extra_paths")}
-        self.addCleanup(iib_api.mem.update, self._saved_mem)
+        self.addCleanup(iib_api.mem.update, dict(iib_api.mem))
         ac = patch.object(iib_api, "enable_access_control", True)
         ac.start()
         self.addCleanup(ac.stop)
 
-        # the link is added as a scan path and indexed the way the app does it
         self.conn = DataBase.get_conn()
-        ExtraPath(self.link, ["scanned"]).save(self.conn)
-        self.conn.commit()
-        iib_api.mem["extra_paths"] = [self.link]
-        iib_api.mem["all_scanned_paths"] = [self.link]
-        update_image_data([self.link])
         self.tag = Tag.get_or_create(self.conn, "picked", "custom")
         self.conn.commit()
+
+    def scan(self, *extra_paths, types=("scanned",), webui_dir=None):
+        """Configure the scan roots, let the app read them and index them."""
+        conf = {"outdir_txt2img_samples": webui_dir} if webui_dir else {}
+        webui = patch.object(iib_api, "get_sd_webui_conf", lambda **_: conf)
+        webui.start()
+        self.addCleanup(webui.stop)
+        for path in extra_paths:
+            ExtraPath(path, list(types)).save(self.conn)
+        self.conn.commit()
+        r = _client.get(API + "/global_setting")
+        self.assertEqual(r.status_code, 200, r.text)
+        update_image_data(list(iib_api.mem["all_scanned_paths"]))
 
     def tearDown(self):
         self.conn.execute("DELETE FROM extra_path")
@@ -119,6 +128,23 @@ class SymlinkedScanPathTest(unittest.TestCase):
     def custom_tags(self, path):
         img = DbImg.get(self.conn, path)
         return [t.name for t in ImageTag.get_tags_for_image(self.conn, img.id, type="custom")]
+
+    def toggle_tag(self, path):
+        r = _client.post(
+            DB_API + "/toggle_custom_tag_to_img", json={"img_path": path, "tag_id": self.tag.id}
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def tags_shown_for(self, path):
+        r = _client.get(DB_API + "/img_selected_custom_tag", params={"path": path})
+        self.assertEqual(r.status_code, 200, r.text)
+        return [t["name"] for t in r.json()]
+
+
+class SymlinkedScanPathTest(_LinkedFolderCase):
+    def setUp(self):
+        super().setUp()
+        self.scan(self.link)
 
     def test_listing_uses_the_paths_of_the_index(self):
         self.assertEqual(self.indexed(), [self.img])
@@ -193,6 +219,59 @@ class SymlinkedScanPathTest(unittest.TestCase):
             API + "/files", params={"folder_path": os.path.join(self.link, "escape", "..")}
         )
         self.assertNotIn("secret.txt", r.text)
+
+
+class RemoveOneUseOfAFolderTest(_LinkedFolderCase):
+    """A folder that is still scanned for another reason keeps its index."""
+
+    def remove_walk(self, folder):
+        r = _client.request(
+            "DELETE", DB_API + "/extra_paths", json={"path": folder, "types": ["walk"]}
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+
+    def check_kept(self, folder, **config):
+        path = os.path.join(folder, "a.png")
+        self.scan(folder, **config)
+        self.toggle_tag(path)
+        before = DbImg.get(self.conn, path).id
+
+        self.remove_walk(folder)
+        self.assertIsNotNone(DbImg.get(self.conn, path), "the image was dropped from the index")
+        self.assertEqual(self.custom_tags(path), ["picked"])
+
+        for rescan in (update_image_data, rebuild_image_index):
+            with self.subTest(rescan=rescan.__name__):
+                rescan([folder])
+                self.assertEqual(self.indexed(), [path])
+                self.assertEqual(DbImg.get(self.conn, path).id, before)
+                self.assertEqual(self.custom_tags(path), ["picked"])
+
+    def test_folder_with_another_type(self):
+        self.check_kept(self.link, types=("walk", "scanned-fixed"))
+        self.assertEqual(
+            [(p.path, p.types) for p in ExtraPath.get_extra_paths(self.conn)],
+            [(self.link, ["scanned-fixed"])],
+        )
+
+    def test_ordinary_folder_with_another_type(self):
+        self.check_kept(self.real, types=("walk", "scanned-fixed"))
+
+    def test_webui_output_folder(self):
+        self.check_kept(self.link, types=("walk",), webui_dir=self.link)
+        self.assertEqual(ExtraPath.get_extra_paths(self.conn), [])
+
+    def test_folder_given_on_the_command_line(self):
+        app = FastAPI()
+        iib_api.infinite_image_browsing_api(app, extra_paths_cli=[self.link])
+        with patch(__name__ + "._client", TestClient(app)):
+            self.check_kept(self.link, types=("walk",))
+
+    def test_last_use_still_cleans_up(self):
+        self.scan(self.link, types=("walk",))
+        self.assertEqual(self.indexed(), [self.img])
+        self.remove_walk(self.link)
+        self.assertEqual(self.indexed(), [])
 
 
 if __name__ == "__main__":
