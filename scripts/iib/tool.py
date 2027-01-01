@@ -654,7 +654,7 @@ def parse_prompt(x: str):
     return {"pos_prompt": res, "lora": lora_list, "lyco": lyco_list}
 
 
-def parse_generation_parameters(x: str, require_steps: bool = False):
+def parse_generation_parameters(x: str, require_steps: bool = False, *, from_editor: bool = False):
     """
     require_steps: take the last line for the parameters only if it has ``Steps``.
     For text that can be a plain list of tags: ``1girl, <lora:a:1>, <lora:b:1>,
@@ -682,7 +682,17 @@ def parse_generation_parameters(x: str, require_steps: bool = False):
             pass
 
     *lines, lastline = x.strip().split("\n")
-    if len(re_param.findall(lastline)) < 3 or (require_steps and not re_param_steps.search(lastline)):
+    if from_editor:
+        # PromptEditorModal writes a parameter line after the negative prompt, even
+        # with just one field. API edits can also be plain lists of weighted tags.
+        has_params = any(line.lstrip().startswith("Negative prompt:") for line in lines) or bool(
+            re_param_steps.match(lastline)
+        )
+    else:
+        has_params = len(re_param.findall(lastline)) >= 3 and (
+            not require_steps or bool(re_param_steps.search(lastline))
+        )
+    if not has_params:
         lines.append(lastline)
         lastline = ""
     if len(lines) == 1 and lines[0].startswith("Postprocess"):  # 把上面改成<2应该也可以，当时不敢动
