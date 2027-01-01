@@ -108,7 +108,7 @@ class _LinkedFolderCase(unittest.TestCase):
         self.conn.commit()
         r = _client.get(API + "/global_setting")
         self.assertEqual(r.status_code, 200, r.text)
-        update_image_data(list(iib_api.mem["scan_roots"]))
+        update_image_data(list(dict.fromkeys(filter(None, [webui_dir, *extra_paths]))))
 
     def tearDown(self):
         self.conn.execute("DELETE FROM extra_path")
@@ -400,6 +400,54 @@ class BothPathsAreScanRootsTest(_LinkedFolderCase):
         self.toggle_tag(self.img)
         self.assertEqual(self.custom_tags(self.img), ["picked"])
         self.assertEqual(self.custom_tags(self.real_img), [])
+
+
+class ResolveScanRootsOnceTest(_LinkedFolderCase):
+    """The scan roots are resolved once per request, not once per file."""
+
+    def setUp(self):
+        super().setUp()
+        self.names = [f"{i}.png" for i in range(20)]
+        for name in self.names:
+            shutil.copy(self.real_img, os.path.join(self.real, name))
+        empty = [os.path.join(self.workdir, f"empty{i}") for i in range(10)]
+        for folder in empty:
+            os.mkdir(folder)
+        self.roots = [self.real, *empty]
+        self.scan(*self.roots)
+
+    def count_resolved_roots(self, url, **body):
+        calls = []
+
+        def realpath(path, *args, _realpath=os.path.realpath, **kwargs):
+            calls.append(path)
+            return _realpath(path, *args, **kwargs)
+
+        with patch("os.path.realpath", realpath):
+            r = _client.post(url, json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        return {root: calls.count(root) for root in self.roots}
+
+    def test_batch_tag(self):
+        for folder in (self.real, self.link):
+            with self.subTest(opened_via=os.path.basename(folder)):
+                tag = Tag.get_or_create(self.conn, "via " + os.path.basename(folder), "custom")
+                self.conn.commit()
+                counts = self.count_resolved_roots(
+                    DB_API + "/batch_update_image_tag",
+                    img_paths=[os.path.join(folder, n) for n in self.names],
+                    action="add",
+                    tag_id=tag.id,
+                )
+                self.assertEqual(counts, dict.fromkeys(self.roots, 1))
+                for name in self.names:
+                    self.assertIn(tag.name, self.custom_tags(os.path.join(self.real, name)))
+
+    def test_tags_of_a_listing(self):
+        counts = self.count_resolved_roots(
+            DB_API + "/get_image_tags", paths=[os.path.join(self.link, n) for n in self.names]
+        )
+        self.assertEqual(counts, dict.fromkeys(self.roots, 1))
 
 
 if __name__ == "__main__":

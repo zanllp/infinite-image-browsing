@@ -47,7 +47,7 @@ from scripts.iib.timeline import tlog
 from fastapi import FastAPI, HTTPException, Header, Response
 from fastapi.staticfiles import StaticFiles
 import asyncio
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from PIL import Image
@@ -427,20 +427,29 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         ):
             raise HTTPException(status_code=403)
 
-    def to_index_dir(path: str):
+    def resolve_scan_paths() -> Dict[str, str]:
+        """The scan paths with their resolved form, to look them up once for many files."""
+        return {
+            p: os.path.realpath(p)
+            for p in unique_by(mem["scan_roots"] + mem["all_scanned_paths"])
+        }
+
+    def to_index_dir(path: str, real_paths: Optional[Dict[str, str]] = None):
         """
         The path of a folder as the index has it: below its scan root the way
         that one is configured. The folder may have been opened via another
         path, through a symlink or with the symlink resolved. Only for the
         index, the trust checks compare resolved paths.
+        :param real_paths: resolve_scan_paths(), to be passed when called in a loop
         """
         path = os.path.normpath(path)
         roots = mem["scan_roots"]
         if any(path == r or path.startswith(os.path.join(r, "")) for r in roots):
             return path
         real_path = os.path.realpath(path)
+        real_paths = real_paths or resolve_scan_paths()
         for root in roots:
-            real_root = os.path.realpath(root)
+            real_root = real_paths[root]
             if real_path == real_root:
                 return root
             prefix = os.path.join(real_root, "")
@@ -448,13 +457,13 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 return os.path.join(root, real_path[len(prefix) :])
         return path
 
-    def to_index_path(path: str):
+    def to_index_path(path: str, real_paths: Optional[Dict[str, str]] = None):
         """
         Like to_index_dir, for a file. Only its folder is resolved: a file that
         is a symlink itself is indexed under its own name.
         """
         folder, name = os.path.split(os.path.normpath(path))
-        return os.path.join(to_index_dir(folder), name)
+        return os.path.join(to_index_dir(folder, real_paths), name)
 
     def filter_allowed_files(files: List[FileInfoDict]):
         return [x for x in files if is_path_trusted(x["fullpath"])]
@@ -612,6 +621,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             check_write_trust(path)
 
         conn = DataBase.get_conn()
+        real_paths = resolve_scan_paths()
 
         for path in req.file_paths:
             try:
@@ -640,7 +650,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                             except FileNotFoundError:
                                 logger.info("delete file: %s is already gone", p)
 
-                    img = DbImg.get(conn, to_index_path(path))
+                    img = DbImg.get(conn, to_index_path(path, real_paths))
                     if img:
                         logger.info("delete file: %s", path)
                         ImageTag.remove(conn, img.id)
@@ -762,6 +772,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         # .txt files already moved along with their image by this request.
         # A .txt may also be selected itself: don't move or report it again.
         moved_txts = set()
+        real_paths = resolve_scan_paths()
 
         def move_file_with_geninfo(path: str, dest: str):
             path = os.path.normpath(path)
@@ -769,8 +780,8 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             if txt_path:
                 shutil.move(txt_path, dest)
                 moved_txts.add(txt_path)
-            img = DbImg.get(conn, to_index_path(path))
-            new_path = to_index_path(os.path.join(dest, os.path.basename(path)))
+            img = DbImg.get(conn, to_index_path(path, real_paths))
+            new_path = to_index_path(os.path.join(dest, os.path.basename(path)), real_paths)
             if img:
                 logger.info(f"update file path: {path} -> {new_path} in db")
                 img.update_path(conn, new_path, force=True)
@@ -1180,12 +1191,13 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         from scripts.iib.db.update_image_data import get_exif_data
         res = {}
         conn = DataBase.get_conn()
+        real_paths = resolve_scan_paths()
         for path in req.paths:
             if not is_path_trusted(path):
                 res[path] = ""
                 continue
             try:
-                img = DbImg.get(conn, to_index_path(path))
+                img = DbImg.get(conn, to_index_path(path, real_paths))
                 if img:
                     res[path] = img.exif
                 else:
@@ -1423,6 +1435,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         conn = DataBase.get_conn()
         moved_count = 0
         errors = []
+        real_paths = resolve_scan_paths()
 
         for full_path, filename in all_files:
             try:
@@ -1446,9 +1459,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 shutil.move(full_path, dest_path)
 
                 # Update database
-                img = DbImg.get(conn, to_index_path(full_path))
+                img = DbImg.get(conn, to_index_path(full_path, real_paths))
                 if img:
-                    img.update_path(conn, to_index_path(dest_path), force=True)
+                    img.update_path(conn, to_index_path(dest_path, real_paths), force=True)
                     conn.commit()
 
                 # Move associated txt file if exists
@@ -1723,7 +1736,8 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
     @app.post(db_api_base + "/get_image_tags", dependencies=[Depends(verify_secret)])
     async def get_img_tags(req: PathsReq):
         conn = DataBase.get_conn()
-        index_paths = {path: to_index_path(path) for path in req.paths}
+        real_paths = resolve_scan_paths()
+        index_paths = {path: to_index_path(path, real_paths) for path in req.paths}
         tags = ImageTag.batch_get_tags_by_path(conn, unique_by(index_paths.values()))
         return {path: tags[p] for path, p in index_paths.items() if p in tags}
     
@@ -1804,15 +1818,17 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         conn = DataBase.get_conn()
         paths: List[str] = seq(req.img_paths).map(os.path.normpath).to_list()
         update_extra_paths(conn)
+        real_paths = resolve_scan_paths()
+        parent_paths = [real_paths[p] for p in mem["all_scanned_paths"]]
         for i, path in enumerate(paths):
-            if not is_path_under_parents(path):
+            if not is_path_under_parents(path, parent_paths):
                 raise HTTPException(
                     400,
                     '当前文件不在搜索路径内，你可以将它添加到扫描路径再尝试。在右上角的"更多"里面'
                     if locale == "zh"
                     else 'The current file is not within the scan path. You can add it to the scan path and try again. In the top right corner, click on "More".',
                 )
-            path = paths[i] = to_index_path(path)
+            path = paths[i] = to_index_path(path, real_paths)
             img = DbImg.get(conn, path)
             if not img:
                 if DbImg.count(conn):
