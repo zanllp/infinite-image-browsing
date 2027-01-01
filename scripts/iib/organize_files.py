@@ -327,6 +327,8 @@ def mount_organize_routes(
     # Cluster job functions from topic_cluster
     start_cluster_job_func: Callable,
     get_cluster_job_status_func: Callable,
+    # Path of a folder as the index has it
+    to_index_dir: Callable[[str], str] = os.path.normpath,
 ):
     """Mount file organization routes."""
 
@@ -652,8 +654,10 @@ def mount_organize_routes(
             if not os.path.exists(f) or not os.path.isdir(f):
                 raise HTTPException(400, f"Folder not found: {f}")
 
-        # Update req with normalized folders
-        req.folder_paths = folders
+        # Update req with normalized folders, in the form the index has them
+        req.folder_paths = [to_index_dir(f) for f in folders]
+        if req.dest_folder:
+            req.dest_folder = to_index_dir(req.dest_folder)
 
         job_id = uuid.uuid4().hex
         _organize_job_upsert(job_id, {

@@ -13,7 +13,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 _TMP_ROOT = os.path.join(tempfile.gettempdir(), "iib_api_symlinked_scan_path")
 shutil.rmtree(_TMP_ROOT, ignore_errors=True)
@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from scripts.iib import api as iib_api
+from scripts.iib import api as iib_api, organize_files
 from scripts.iib.db.datamodel import DataBase, ExtraPath, Image as DbImg, ImageTag, Tag
 from scripts.iib.db.update_image_data import rebuild_image_index, update_image_data
 
@@ -108,7 +108,7 @@ class _LinkedFolderCase(unittest.TestCase):
         self.conn.commit()
         r = _client.get(API + "/global_setting")
         self.assertEqual(r.status_code, 200, r.text)
-        update_image_data(list(iib_api.mem["all_scanned_paths"]))
+        update_image_data(list(iib_api.mem["scan_roots"]))
 
     def tearDown(self):
         self.conn.execute("DELETE FROM extra_path")
@@ -272,6 +272,134 @@ class RemoveOneUseOfAFolderTest(_LinkedFolderCase):
         self.assertEqual(self.indexed(), [self.img])
         self.remove_walk(self.link)
         self.assertEqual(self.indexed(), [])
+
+
+class _OpenedViaAnotherPath:
+    """Only self.root is a scan root, the files are opened via self.other."""
+
+    def setUp(self):
+        super().setUp()
+        self.root, self.other = self.pick_root()
+        self.scan(self.root)
+        self.indexed_img = os.path.join(self.root, "a.png")
+        self.opened_img = os.path.join(self.other, "a.png")
+        self.assertEqual(self.indexed(), [self.indexed_img])
+
+    def post(self, url, **body):
+        r = _client.post(url, json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_toggle_tag(self):
+        opened = self.files(self.other)["a.png"]["fullpath"]
+        self.toggle_tag(opened)
+        self.assertEqual(self.tags_shown_for(self.indexed_img), ["picked"])
+        self.assertEqual(self.tags_shown_for(opened), ["picked"])
+
+        found = self.post(DB_API + "/search_by_substr", surstr="a.png")["files"]
+        self.assertEqual([f["fullpath"] for f in found], [self.indexed_img])
+        rebuild_image_index([self.root])
+        self.assertEqual(self.indexed(), [self.indexed_img])
+        self.assertEqual(self.custom_tags(self.indexed_img), ["picked"])
+
+        self.toggle_tag(opened)
+        self.assertEqual(self.tags_shown_for(self.indexed_img), [])
+
+    def test_batch_tag_with_a_file_that_is_not_indexed_yet(self):
+        Image.new("RGB", (8, 8), "blue").save(os.path.join(self.real, "new.png"))
+        names = ["a.png", "new.png"]
+        opened = [os.path.join(self.other, n) for n in names]
+        self.post(
+            DB_API + "/batch_update_image_tag",
+            img_paths=opened, action="add", tag_id=self.tag.id,
+        )
+        self.assertEqual(sorted(self.indexed()), [os.path.join(self.root, n) for n in names])
+        tags = self.post(DB_API + "/get_image_tags", paths=opened)
+        self.assertEqual(
+            {p: [t["name"] for t in ts] for p, ts in tags.items()}, {p: ["picked"] for p in opened}
+        )
+
+    def test_toggle_tag_with_limited_access(self):
+        # the folders access is limited to are not the scan roots
+        with patch.dict(os.environ, IIB_ACCESS_CONTROL_ALLOWED_PATHS=self.workdir):
+            self.toggle_tag(self.opened_img)
+        self.assertEqual(self.indexed(), [self.indexed_img])
+        self.assertEqual(self.custom_tags(self.indexed_img), ["picked"])
+
+    def test_organize_an_opened_folder(self):
+        # the job itself is not run, it needs an embedding service
+        no_job = Mock(create_task=lambda coro: coro.close())
+        with patch.object(organize_files, "asyncio", no_job):
+            job = self.post(
+                DB_API + "/organize_files_start",
+                folder_paths=[self.other], dest_folder=os.path.join(self.other, "sub"),
+            )
+        r = _client.get(DB_API + "/organize_files_status", params={"job_id": job["job_id"]})
+        req = r.json()["req"]
+        self.assertEqual(req["folder_paths"], [self.root])
+        self.assertEqual(req["dest_folder"], os.path.join(self.root, "sub"))
+
+    def test_edited_geninfo(self):
+        self.post(API + "/update_exif", path=self.opened_img, exif="edited")
+        self.assertEqual(self.indexed(), [self.indexed_img])
+        for path in (self.opened_img, self.indexed_img):
+            r = _client.get(API + "/image_geninfo", params={"path": path})
+            self.assertEqual(r.json(), "edited")
+        self.assertEqual(
+            self.post(API + "/image_geninfo_batch", paths=[self.opened_img]),
+            {self.opened_img: "edited"},
+        )
+
+    def test_search_in_an_opened_folder(self):
+        self.toggle_tag(self.indexed_img)
+        for url, query in (
+            ("/search_by_substr", {"surstr": ""}),
+            ("/match_images_by_tags", {"and_tags": [self.tag.id]}),
+        ):
+            with self.subTest(url=url):
+                found = self.post(DB_API + url, folder_paths=[self.other], **query)["files"]
+                self.assertEqual([f["fullpath"] for f in found], [self.indexed_img])
+
+    def assert_only_row(self, *parts):
+        path = os.path.join(self.root, *parts)
+        self.assertEqual(self.indexed(), [path])
+        self.assertEqual(self.custom_tags(path), ["picked"])
+
+    def test_rename_move_flatten_and_delete(self):
+        self.toggle_tag(self.indexed_img)
+        self.post(DB_API + "/rename", path=self.opened_img, name="b.png")
+        self.assert_only_row("b.png")
+
+        sub = os.path.join(self.other, "sub")
+        self.post(
+            API + "/move_files", file_paths=[os.path.join(self.other, "b.png")], dest=sub
+        )
+        self.assert_only_row("sub", "b.png")
+
+        self.post(API + "/flatten_folder", folder_path=self.other, dry_run=False)
+        self.assert_only_row("b.png")
+
+        self.post(API + "/delete_files", file_paths=[os.path.join(self.other, "b.png")])
+        self.assertEqual(self.indexed(), [])
+
+
+class LinkToAScanRootTest(_OpenedViaAnotherPath, _LinkedFolderCase):
+    def pick_root(self):
+        return self.real, self.link
+
+
+class TargetOfALinkedScanRootTest(_OpenedViaAnotherPath, _LinkedFolderCase):
+    def pick_root(self):
+        return self.link, self.real
+
+
+class BothPathsAreScanRootsTest(_LinkedFolderCase):
+    def test_each_keeps_its_own_rows(self):
+        self.scan(self.real, self.link)
+        self.assertEqual(sorted(self.indexed()), [self.img, self.real_img])
+        self.toggle_tag(self.img)
+        self.assertEqual(self.custom_tags(self.img), ["picked"])
+        self.assertEqual(self.custom_tags(self.real_img), [])
 
 
 if __name__ == "__main__":

@@ -106,7 +106,7 @@ index_html_path = get_data_file_path("vue/dist/index.html") if is_exe_ver else o
 
 
 send_img_path = {"value": ""}
-mem = {"secret_key_hash": None, "extra_paths": [], "all_scanned_paths": []}
+mem = {"secret_key_hash": None, "extra_paths": [], "all_scanned_paths": [], "scan_roots": []}
 secret_key = os.getenv("IIB_SECRET_KEY")
 if secret_key:
     print("Secret key loaded successfully. ")
@@ -326,6 +326,12 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             return []
 
     def update_all_scanned_paths():
+        # the folders the index is built from, all_scanned_paths can be limited to others
+        mem["scan_roots"] = unique_by(
+            get_img_search_dirs()
+            + mem["extra_paths"]
+            + kwargs.get("extra_paths_cli", [])
+        )
         allowed_paths = os.getenv("IIB_ACCESS_CONTROL_ALLOWED_PATHS")
         if allowed_paths:
             sd_webui_conf = get_sd_webui_conf(**kwargs)
@@ -350,11 +356,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 os.getcwd()
             )
         else:
-            paths = (
-                get_img_search_dirs()
-                + mem["extra_paths"]
-                + kwargs.get("extra_paths_cli", [])
-            )
+            paths = mem["scan_roots"]
         mem["all_scanned_paths"] = unique_by(paths)
 
     update_all_scanned_paths()
@@ -424,6 +426,35 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             is_path_under_parents(p, parents) for p in (path, os.path.normpath(path))
         ):
             raise HTTPException(status_code=403)
+
+    def to_index_dir(path: str):
+        """
+        The path of a folder as the index has it: below its scan root the way
+        that one is configured. The folder may have been opened via another
+        path, through a symlink or with the symlink resolved. Only for the
+        index, the trust checks compare resolved paths.
+        """
+        path = os.path.normpath(path)
+        roots = mem["scan_roots"]
+        if any(path == r or path.startswith(os.path.join(r, "")) for r in roots):
+            return path
+        real_path = os.path.realpath(path)
+        for root in roots:
+            real_root = os.path.realpath(root)
+            if real_path == real_root:
+                return root
+            prefix = os.path.join(real_root, "")
+            if real_path.startswith(prefix):
+                return os.path.join(root, real_path[len(prefix) :])
+        return path
+
+    def to_index_path(path: str):
+        """
+        Like to_index_dir, for a file. Only its folder is resolved: a file that
+        is a symlink itself is indexed under its own name.
+        """
+        folder, name = os.path.split(os.path.normpath(path))
+        return os.path.join(to_index_dir(folder), name)
 
     def filter_allowed_files(files: List[FileInfoDict]):
         return [x for x in files if is_path_trusted(x["fullpath"])]
@@ -609,7 +640,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                             except FileNotFoundError:
                                 logger.info("delete file: %s is already gone", p)
 
-                    img = DbImg.get(conn, os.path.normpath(path))
+                    img = DbImg.get(conn, to_index_path(path))
                     if img:
                         logger.info("delete file: %s", path)
                         ImageTag.remove(conn, img.id)
@@ -738,8 +769,8 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             if txt_path:
                 shutil.move(txt_path, dest)
                 moved_txts.add(txt_path)
-            img = DbImg.get(conn, path)
-            new_path = os.path.normpath(os.path.join(dest, os.path.basename(path)))
+            img = DbImg.get(conn, to_index_path(path))
+            new_path = to_index_path(os.path.join(dest, os.path.basename(path)))
             if img:
                 logger.info(f"update file path: {path} -> {new_path} in db")
                 img.update_path(conn, new_path, force=True)
@@ -1116,7 +1147,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         check_path_trust(path)
         conn = DataBase.get_conn()
         try:
-            img = DbImg.get(conn, path)
+            img = DbImg.get(conn, to_index_path(path))
 
             # dev 模式下，未编辑过的直接从文件读取（方便调试 EXIF 解析）
             if is_dev and (not img or not img.exif_edited):
@@ -1154,7 +1185,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 res[path] = ""
                 continue
             try:
-                img = DbImg.get(conn, path)
+                img = DbImg.get(conn, to_index_path(path))
                 if img:
                     res[path] = img.exif
                 else:
@@ -1198,14 +1229,15 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         check_write_trust(req.path)
         conn = DataBase.get_conn()
         try:
-            img = DbImg.get(conn, req.path)
+            index_path = to_index_path(req.path)
+            img = DbImg.get(conn, index_path)
             if img:
                 img.update_exif(conn, req.exif)
                 conn.commit()
                 return {"success": True, "message": "Exif updated successfully"}
             else:
                 # 如果数据库中没有记录，创建新记录
-                img = DbImg(path=req.path, exif=req.exif, exif_edited=True)
+                img = DbImg(path=index_path, exif=req.exif, exif_edited=True)
                 # 获取文件信息
                 if os.path.exists(req.path):
                     stat = os.stat(req.path)
@@ -1414,9 +1446,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 shutil.move(full_path, dest_path)
 
                 # Update database
-                img = DbImg.get(conn, full_path)
+                img = DbImg.get(conn, to_index_path(full_path))
                 if img:
-                    img.update_path(conn, dest_path, force=True)
+                    img.update_path(conn, to_index_path(dest_path), force=True)
                     conn.commit()
 
                 # Move associated txt file if exists
@@ -1615,7 +1647,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         if IIB_DEBUG:
             logger.info(req)
         conn = DataBase.get_conn()
-        folder_paths=normalize_paths(req.folder_paths or [], os.getcwd())
+        folder_paths = [
+            to_index_dir(p) for p in normalize_paths(req.folder_paths or [], os.getcwd())
+        ]
         if(not folder_paths and req.folder_paths):
             return { "files": [], "cursor": Cursor(has_next=False) }
         imgs, next_cursor = DbImg.find_by_substring(
@@ -1648,7 +1682,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         if IIB_DEBUG:
             logger.info(req)
         conn = DataBase.get_conn()
-        folder_paths=normalize_paths(req.folder_paths or [], os.getcwd())
+        folder_paths = [
+            to_index_dir(p) for p in normalize_paths(req.folder_paths or [], os.getcwd())
+        ]
         if(not folder_paths and req.folder_paths):
             return { "files": [], "cursor": Cursor(has_next=False) }
         imgs, next_cursor = ImageTag.get_images_by_tags(
@@ -1673,6 +1709,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         update_extra_paths(conn)
         if not is_path_under_parents(path):
             return []
+        path = to_index_path(path)
         img = DbImg.get(conn, path)
         if not img:
             if DbImg.count(conn) == 0:
@@ -1686,7 +1723,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
     @app.post(db_api_base + "/get_image_tags", dependencies=[Depends(verify_secret)])
     async def get_img_tags(req: PathsReq):
         conn = DataBase.get_conn()
-        return ImageTag.batch_get_tags_by_path(conn, req.paths)
+        index_paths = {path: to_index_path(path) for path in req.paths}
+        tags = ImageTag.batch_get_tags_by_path(conn, unique_by(index_paths.values()))
+        return {path: tags[p] for path, p in index_paths.items() if p in tags}
     
 
     # update tag
@@ -1726,6 +1765,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                 if locale == "zh"
                 else 'The current file is not within the scan path. You can add it to the scan path and try again. In the top right corner, click on "More".',
             )
+        path = to_index_path(path)
         img = DbImg.get(conn, path)
         if not img:
             if DbImg.count(conn):
@@ -1764,7 +1804,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         conn = DataBase.get_conn()
         paths: List[str] = seq(req.img_paths).map(os.path.normpath).to_list()
         update_extra_paths(conn)
-        for path in paths:
+        for i, path in enumerate(paths):
             if not is_path_under_parents(path):
                 raise HTTPException(
                     400,
@@ -1772,6 +1812,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                     if locale == "zh"
                     else 'The current file is not within the scan path. You can add it to the scan path and try again. In the top right corner, click on "More".',
                 )
+            path = paths[i] = to_index_path(path)
             img = DbImg.get(conn, path)
             if not img:
                 if DbImg.count(conn):
@@ -1842,9 +1883,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             # Perform the file rename operation
             os.rename(path, new_path)
 
-            img = DbImg.get(conn, path)
+            img = DbImg.get(conn, to_index_path(path))
             if img:
-                img.update_path(conn, new_path, force=True)
+                img.update_path(conn, to_index_path(new_path), force=True)
                 conn.commit()
 
             return {"detail": "File renamed successfully", "new_path": new_path}
@@ -1924,6 +1965,7 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         check_write_trust=check_write_trust,
         start_cluster_job_func=topic_cluster_funcs["start_cluster_job"],
         get_cluster_job_status_func=topic_cluster_funcs["get_cluster_job_status"],
+        to_index_dir=to_index_dir,
     )
 
     # ===== Trend / Contribution =====
