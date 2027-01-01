@@ -594,12 +594,15 @@ def read_sd_webui_gen_info_from_image(image: Image, path="") -> str:
 
 re_param_code = r'\s*([\w ]+):\s*("(?:\\"[^,]|\\"|\\|[^\"])+"|[^,]*)(?:,|$)'
 re_param = re.compile(re_param_code)
+re_param_steps = re.compile(r"(?:^|,)\s*Steps:\s*\d", re.IGNORECASE)
 re_imagesize = re.compile(r"^(\d+)x(\d+)$")
 re_lora_prompt = re.compile(r"<lora:([\w_\s.-]+)(?::(-?[\d.]+))*>", re.IGNORECASE)
 re_lora_extract = re.compile(r"([\w_\s.-]+)(?:\d+)?")
 re_lyco_prompt = re.compile(r"<lyco:([\w_\s.]+):(-?[\d.]+)>", re.IGNORECASE)
 re_parens = re.compile(r"[\\/\[\](){}]+")
 re_lora_white_symbol= re.compile(r">\s+")
+# <lora:...>, <lyco:...>, <hypernet:...>: not part of the prompt text, often written after a tag without a comma
+re_extra_network = re.compile(r"<\w+:[^<>]+>")
 # a hyphen, except the minus sign of a negative weight such as <lora:name:-0.5>
 re_hyphen = re.compile(r"(?<!:)-|-(?![\d.])")
     
@@ -615,7 +618,8 @@ def lora_extract(lora: str):
 def parse_prompt(x: str):
     x = re.sub(r'\sBREAK\s', ' , BREAK , ', x)
     x = re.sub(re_lora_white_symbol, "> , ", x)
-    x = x.replace("，", ",").replace("_", " ")
+    x = re.sub(re_extra_network, r" , \g<0> , ", x)
+    x = x.replace("，", ",").replace("\n", ",").replace("_", " ")
     x = re.sub(re_hyphen, " ", x)
     x = re.sub(re_parens, "", x)
     tag_list = [x.strip() for x in x.split(",")]
@@ -639,7 +643,7 @@ def parse_prompt(x: str):
                 lyco_list.append(
                     {"name": lyco_res.group(1), "value": float(lyco_res.group(2))}
                 )
-            else:
+            elif not re.fullmatch(re_extra_network, tag):
                 tag = tag[0:idx_colon]
                 if len(tag):
                     res.append(tag.lower())
@@ -648,7 +652,12 @@ def parse_prompt(x: str):
     return {"pos_prompt": res, "lora": lora_list, "lyco": lyco_list}
 
 
-def parse_generation_parameters(x: str):
+def parse_generation_parameters(x: str, require_steps: bool = False):
+    """
+    require_steps: take the last line for the parameters only if it has ``Steps``.
+    For text that can be a plain list of tags: ``1girl, <lora:a:1>, <lora:b:1>,
+    <lora:c:1>`` also has three "name: value" fields.
+    """
     res = {}
     prompt = ""
     negative_prompt = ""
@@ -671,7 +680,7 @@ def parse_generation_parameters(x: str):
             pass
 
     *lines, lastline = x.strip().split("\n")
-    if len(re_param.findall(lastline)) < 3:
+    if len(re_param.findall(lastline)) < 3 or (require_steps and not re_param_steps.search(lastline)):
         lines.append(lastline)
         lastline = ""
     if len(lines) == 1 and lines[0].startswith("Postprocess"):  # 把上面改成<2应该也可以，当时不敢动

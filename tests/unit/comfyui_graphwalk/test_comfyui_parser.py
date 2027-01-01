@@ -86,8 +86,7 @@ class NormalImages(AdapterCase):
         info = graphwalk.extract_from_prompt(graph)
         reference = parse_generation_parameters(graphwalk.format_a1111(info) + ", Source Identifier: ComfyUI")
         self.assertEqual(result.params.meta, reference["meta"] | {"final_width": 8, "final_height": 12})
-        # The text round-trip loses the last phrase before the LoRA tags (see Loras).
-        self.assertEqual(result.params.pos_prompt, reference["pos_prompt"] + [POSITIVE])
+        self.assertEqual(result.params.pos_prompt, reference["pos_prompt"])
         self.assertEqual(result.params.extra["lora"], reference["lora"])
         self.assertEqual(result.params.extra["lyco"], reference["lyco"])
         self.assertEqual(self.lora_names(result), ["pastel v1.5"])

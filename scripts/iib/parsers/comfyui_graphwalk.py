@@ -117,9 +117,8 @@ def _prompt_tags(info: dict) -> dict:
     """
     ``pos_prompt``, ``lora`` and ``lyco`` as ``parse_generation_parameters`` yields
     them for the positive prompt: IIB's ``parse_prompt`` on the prompt text, then
-    the same de-duplication. IIB splits tags at commas only, so the LoRA tags get a
-    comma in front: without it the last phrase and the first ``<lora:…>`` tag
-    would form one tag, and the phrase be lost.
+    the same de-duplication. The LoRA tags get a comma in front, as between any
+    two tags.
     """
     text = graphwalk.a1111_prompt_text(info | {"negative": ""}, lora_separator=", ")
     parsed = parse_prompt("\n".join(line.strip() for line in text.split("\n")))
