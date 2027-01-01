@@ -596,15 +596,12 @@ re_param_code = r'\s*([\w ]+):\s*("(?:\\"[^,]|\\"|\\|[^\"])+"|[^,]*)(?:,|$)'
 re_param = re.compile(re_param_code)
 re_param_steps = re.compile(r"(?:^|,)\s*Steps:\s*\d", re.IGNORECASE)
 re_imagesize = re.compile(r"^(\d+)x(\d+)$")
-re_lora_prompt = re.compile(r"<lora:([\w_\s.-]+)(?::(-?[\d.]+))*>", re.IGNORECASE)
 re_lora_extract = re.compile(r"([\w_\s.-]+)(?:\d+)?")
-re_lyco_prompt = re.compile(r"<lyco:([\w_\s.]+):(-?[\d.]+)>", re.IGNORECASE)
 re_parens = re.compile(r"[\\/\[\](){}]+")
 re_lora_white_symbol= re.compile(r">\s+")
 # <lora:...>, <lyco:...>, <hypernet:...>: not part of the prompt text, often written after a tag without a comma
-re_extra_network = re.compile(r"<\w+:[^<>]+>")
-# a hyphen, except the minus sign of a negative weight such as <lora:name:-0.5>
-re_hyphen = re.compile(r"(?<!:)-|-(?![\d.])")
+re_extra_network = re.compile(r"<(\w+):([^<>]+)>")
+re_network_weight = re.compile(r"-?(?:\d+\.?\d*|\.\d+)")
     
 
 def lora_extract(lora: str):
@@ -615,39 +612,44 @@ def lora_extract(lora: str):
     return res.group(1) if res else lora
 
 
+def parse_extra_network(content: str):
+    """
+    ``name:weight`` of <lora:name:weight>, read like the webui does: a name can have any character
+    except a colon, and more fields can follow, such as the block weights in <lora:name:1:OUTALL>
+    """
+    name, *args = content.split(":")
+    weights = [arg for arg in args if re_network_weight.fullmatch(arg.strip())]
+    return {
+        "name": name.replace("-", " ").replace("_", " "),
+        "value": float(weights[-1]) if weights else 1.0,
+    }
+
+
 def parse_prompt(x: str):
-    x = re.sub(r'\sBREAK\s', ' , BREAK , ', x)
-    x = re.sub(re_lora_white_symbol, "> , ", x)
-    x = re.sub(re_extra_network, r" , \g<0> , ", x)
-    x = x.replace("，", ",").replace("\n", ",").replace("_", " ")
-    x = re.sub(re_hyphen, " ", x)
-    x = re.sub(re_parens, "", x)
-    tag_list = [x.strip() for x in x.split(",")]
-    res = []
     lora_list = []
     lyco_list = []
+
+    def take_network(m: re.Match):
+        networks = {"lora": lora_list, "lyco": lyco_list}.get(m.group(1).lower())
+        if networks is None:
+            return f" , {m.group(0)} , "
+        network = parse_extra_network(m.group(2))
+        if network["name"]:
+            networks.append(network)
+        return " , "
+
+    x = re.sub(r'\sBREAK\s', ' , BREAK , ', x)
+    x = re.sub(re_lora_white_symbol, "> , ", x)
+    x = re.sub(re_parens, "", x)
+    x = re.sub(re_extra_network, take_network, x)
+    x = x.replace("，", ",").replace("\n", ",").replace("_", " ").replace("-", " ")
+    tag_list = [x.strip() for x in x.split(",")]
+    res = []
     for tag in tag_list:
-        if len(tag) == 0:
+        if re.fullmatch(re_extra_network, tag):
             continue
-        idx_colon = tag.find(":")
-        if idx_colon != -1:
-            if re.search(re_lora_prompt, tag):
-                lora_res = re.search(re_lora_prompt, tag)
-                # 修复 group(2) 可能为 None 的情况
-                lora_value = float(lora_res.group(2)) if lora_res.group(2) is not None else 1.0
-                lora_list.append(
-                    {"name": lora_res.group(1), "value": lora_value}
-                )
-            elif re.search(re_lyco_prompt, tag):
-                lyco_res = re.search(re_lyco_prompt, tag)
-                lyco_list.append(
-                    {"name": lyco_res.group(1), "value": float(lyco_res.group(2))}
-                )
-            elif not re.fullmatch(re_extra_network, tag):
-                tag = tag[0:idx_colon]
-                if len(tag):
-                    res.append(tag.lower())
-        else:
+        tag = tag.split(":", 1)[0]
+        if len(tag):
             res.append(tag.lower())
     return {"pos_prompt": res, "lora": lora_list, "lyco": lyco_list}
 
