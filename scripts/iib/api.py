@@ -380,7 +380,8 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         """
         try:
             if not parent_paths:
-                parent_paths = mem["all_scanned_paths"]
+                # path is resolved below, so a scanned path that is a symlink has to be too
+                parent_paths = [os.path.realpath(p) for p in mem["all_scanned_paths"]]
             path = to_abs_path(path)
             for parent_path in parent_paths:
                 if safe_commonpath([path, parent_path]) == parent_path:
@@ -805,7 +806,13 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
             else:
                 if not os.path.exists(folder_path):
                     return {"files": []}
-                folder_path = to_abs_path(folder_path)
+                # keep symlinks in the listed paths, the index stores them that way;
+                # the trust check resolves them itself
+                folder_path = os.path.abspath(folder_path)
+                real_path = os.path.realpath(folder_path)
+                if os.path.normcase(real_path) == os.path.normcase(folder_path):
+                    # no symlink, at most the letter case differs (Windows)
+                    folder_path = real_path
                 check_path_trust(folder_path)
                 is_under_scanned_path = is_path_under_parents(folder_path)
                 # scandir 一次批量枚举就把每个条目的名字/大小/时间读回来了，
@@ -1987,7 +1994,8 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         dependencies=[Depends(verify_secret), Depends(write_permission_required)],
     )
     async def delete_extra_path(extra_path: ExtraPathModel):
-        path = to_abs_path(extra_path.path)
+        # extra paths are stored with their symlinks, do not resolve them here
+        path = os.path.abspath(extra_path.path)
         conn = DataBase.get_conn()
         ExtraPath.remove(
             conn,
