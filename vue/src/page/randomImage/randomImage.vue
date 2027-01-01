@@ -20,7 +20,7 @@ import { prefix } from '@/util/const'
 
 const g = useGlobalStore()
 
-defineProps<{
+const props = defineProps<{
   tabIdx: number
   paneIdx: number
   id: string,
@@ -76,9 +76,11 @@ onMounted(() => {
     showRandomImageSettingNotification()
   }, 2000);
 })
-const { stackViewEl, multiSelectedIdxs, stack, scroller } = useHookShareState({
+const { stackViewEl, multiSelectedIdxs, stack, scroller, props: sharedProps } = useHookShareState({
   images: files as any
 }).toRefs()
+sharedProps.value = props
+
 const { onClearAllSelected, onSelectAll, onReverseSelect } = useKeepMultiSelect()
 useFileTransfer()
 const { itemSize, gridItems, cellWidth, onScroll } = useFilesDisplay()
