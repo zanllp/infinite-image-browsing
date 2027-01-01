@@ -44,7 +44,7 @@ def get_exif_data(file_path):
                     content = f.read().strip()
                     if content:
                         # 复用现有解析逻辑，添加视频标识
-                        params = parse_generation_parameters(content)
+                        params = parse_generation_parameters(content, require_steps=True)
                         params["meta"]["Source Identifier"] = "Video Tags"
                         return ImageGenerationInfo(
                             content,

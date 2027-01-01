@@ -594,6 +594,7 @@ def read_sd_webui_gen_info_from_image(image: Image, path="") -> str:
 
 re_param_code = r'\s*([\w ]+):\s*("(?:\\"[^,]|\\"|\\|[^\"])+"|[^,]*)(?:,|$)'
 re_param = re.compile(re_param_code)
+re_param_steps = re.compile(r"(?:^|,)\s*Steps:\s*\d", re.IGNORECASE)
 re_imagesize = re.compile(r"^(\d+)x(\d+)$")
 re_lora_prompt = re.compile(r"<lora:([\w_\s.-]+)(?::(-?[\d.]+))*>", re.IGNORECASE)
 re_lora_extract = re.compile(r"([\w_\s.-]+)(?:\d+)?")
@@ -651,7 +652,12 @@ def parse_prompt(x: str):
     return {"pos_prompt": res, "lora": lora_list, "lyco": lyco_list}
 
 
-def parse_generation_parameters(x: str):
+def parse_generation_parameters(x: str, require_steps: bool = False):
+    """
+    require_steps: take the last line for the parameters only if it has ``Steps``.
+    For text that can be a plain list of tags: ``1girl, <lora:a:1>, <lora:b:1>,
+    <lora:c:1>`` also has three "name: value" fields.
+    """
     res = {}
     prompt = ""
     negative_prompt = ""
@@ -674,7 +680,7 @@ def parse_generation_parameters(x: str):
             pass
 
     *lines, lastline = x.strip().split("\n")
-    if len(re_param.findall(lastline)) < 3:
+    if len(re_param.findall(lastline)) < 3 or (require_steps and not re_param_steps.search(lastline)):
         lines.append(lastline)
         lastline = ""
     if len(lines) == 1 and lines[0].startswith("Postprocess"):  # 把上面改成<2应该也可以，当时不敢动

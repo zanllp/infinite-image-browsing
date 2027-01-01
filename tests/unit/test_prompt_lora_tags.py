@@ -74,14 +74,43 @@ class TagsWithoutCommaTest(unittest.TestCase):
 
 
 class VideoTagsTest(unittest.TestCase):
-    def test_last_tag_of_the_txt_file(self):
+    def read(self, text):
         with tempfile.TemporaryDirectory() as folder:
             video = Path(folder) / "clip.mp4"
             video.touch()
-            video.with_suffix(".txt").write_text("1girl, smile, long hair\n", encoding="utf-8")
-            info = get_exif_data(str(video))
-        self.assertEqual(info.params.pos_prompt, ["1girl", "smile", "long hair"])
-        self.assertEqual(info.params.meta, {"Source Identifier": "Video Tags"})
+            video.with_suffix(".txt").write_text(text, encoding="utf-8")
+            return get_exif_data(str(video)).params
+
+    def test_last_tag_of_the_txt_file(self):
+        params = self.read("1girl, smile, long hair\n")
+        self.assertEqual(params.pos_prompt, ["1girl", "smile", "long hair"])
+        self.assertEqual(params.meta, {"Source Identifier": "Video Tags"})
+
+    def test_tags_that_look_like_parameters(self):
+        params = self.read("1girl, <lora:a:1>, <lora:b:1>, <lora:c:1>")
+        self.assertEqual(params.pos_prompt, ["1girl"])
+        self.assertEqual(params.extra["lora"], [{"name": name, "value": 1.0} for name in "abc"])
+        self.assertEqual(params.meta, {"Source Identifier": "Video Tags"})
+
+        for text in (
+            "1girl, (smile:1.1), (sky:1.2), (hair:1.3)",
+            "1girl, smile:1.1, sky:1.2, hair:1.3",
+            "1girl, smile\n(sky:1.1), (hair:1.2), (steps:1.3)",
+        ):
+            with self.subTest(text=text):
+                params = self.read(text)
+                self.assertEqual(params.pos_prompt[:4], ["1girl", "smile", "sky", "hair"])
+                self.assertEqual(params.meta, {"Source Identifier": "Video Tags"})
+
+    def test_generation_parameters(self):
+        params = self.read(
+            "1girl, smile <lora:a:1>\nNegative prompt: lowres\n"
+            "Steps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1, Size: 512x768"
+        )
+        self.assertEqual(params.pos_prompt, ["1girl", "smile"])
+        self.assertEqual(params.meta["Steps"], "20")
+        self.assertEqual(params.meta["Sampler"], "Euler a")
+        self.assertEqual(params.meta["Source Identifier"], "Video Tags")
 
 
 if __name__ == "__main__":
