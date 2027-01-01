@@ -327,6 +327,15 @@ test('going back to an unchanged folder keeps the list, the selection and the po
   assert.deepEqual(c.messages, [])
 })
 
+test('going back detects a subsecond timestamp change', async () => {
+  const stack = posixStack()
+  stack[2].files = [{ ...named[0], mtime: 1.1, ctime: 2.1 }]
+  const changed = [{ ...named[0], mtime: 1.2, ctime: 2.1 }]
+  const c = setup({ stack, fetchFiles: async () => ({ files: changed }) })
+  await c.location.back(2)
+  assert.deepEqual(c.state.currPage.value.files, changed)
+})
+
 test('going back detects a replaced file even if the timestamp did not change', async () => {
   const replacement = [file('/images/a/replacement.png', named[0].date)]
   const c = setup({ stack: posixStack(), fetchFiles: async () => ({ files: replacement }) })

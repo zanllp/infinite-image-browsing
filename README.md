@@ -268,6 +268,8 @@ The sorting method you pick for a folder (pane settings → *Sorting method*) is
 
 A choice applies to the folder and everything below it, until a subfolder has a choice of its own. Folders without a choice anywhere above them use the *Default Sorting Method* from the global settings.
 
+For *Updated date* and *Created date*, folders come first, then the raw filesystem timestamp; exact timestamp ties are ordered by filename in the selected direction. Display and sorting use the same timestamp source, including the birth-time fallback (the inode change time on Linux). This rule is intentional and does not try to match Windows Explorer, whose date column often uses the EXIF capture time.
+
 Example: your output folder holds one folder per day, and a few of them hold numbered series.
 
 ```

@@ -5,6 +5,9 @@ export interface FileNodeInfo {
   size: string
   type: 'file' | 'dir'
   created_time: string
+  /** Raw filesystem timestamps in seconds; the display strings stay unchanged. */
+  mtime?: number
+  ctime?: number
   name: string
   date: string
   bytes: number

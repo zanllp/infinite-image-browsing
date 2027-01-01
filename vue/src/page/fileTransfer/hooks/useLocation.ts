@@ -353,7 +353,13 @@ export function useLocation () {
       const { files } = await getTargetFolderFiles(currLocation.value)
       // 先比较有没有变化：没变化就什么都不做
       const currFiles = last(stack.value)!.files
-      if (files.length === currFiles.length && files.every((f, i) => f.fullpath === currFiles[i].fullpath && f.date === currFiles[i].date)) {
+      if (files.length === currFiles.length && files.every((f, i) =>
+        f.fullpath === currFiles[i].fullpath &&
+        f.date === currFiles[i].date &&
+        f.created_time === currFiles[i].created_time &&
+        f.mtime === currFiles[i].mtime &&
+        f.ctime === currFiles[i].ctime
+      )) {
         return
       }
       // 立即更新；预览的那张图按 fullpath 找回新下标，预览继续停在同一张图上（找不到就关掉）

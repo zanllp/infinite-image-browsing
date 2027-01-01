@@ -41,22 +41,56 @@ const compareByType = (a: FileNodeInfo, b: FileNodeInfo) => {
   return sb - sa
 }
 
-const compareByDate = (a: FileNodeInfo, b: FileNodeInfo) => {
-  const da = Date.parse(a.date)
-  const db = Date.parse(b.date)
-  return da - db
-}
-
-const compareByCreatedDate = (a: FileNodeInfo, b: FileNodeInfo) => {
-  const da = Date.parse(a.created_time)
-  const db = Date.parse(b.created_time)
-  return da - db
-}
-
 const compareByName = (a: FileNodeInfo, b: FileNodeInfo) => {
   const an = a.name.toLowerCase()
   const bn = b.name.toLowerCase()
   return an.localeCompare(bn)
+}
+
+const compareByNameTiebreaker = (a: FileNodeInfo, b: FileNodeInfo) => {
+  const result = compareByName(a, b)
+  if (result !== 0) return result
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+}
+
+const compareStrings = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+
+type TimestampSortValue =
+  | { kind: 'raw'; value: number }
+  | { kind: 'display'; value: string }
+
+// Keep raw and display-only entries in deterministic groups. Parsing display
+// strings would make mixed comparisons timezone-dependent and can be cyclic.
+const timestampSortValue = (raw: number | undefined, display: string | undefined): TimestampSortValue => {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return { kind: 'raw', value: raw }
+  // Windows drive entries can omit the display fields altogether.
+  return { kind: 'display', value: typeof display === 'string' ? display : '' }
+}
+
+const compareTimestamps = (
+  aRaw: number | undefined,
+  bRaw: number | undefined,
+  aDisplay: string | undefined,
+  bDisplay: string | undefined
+) => {
+  const aValue = timestampSortValue(aRaw, aDisplay)
+  const bValue = timestampSortValue(bRaw, bDisplay)
+  if (aValue.kind !== bValue.kind) return aValue.kind === 'raw' ? -1 : 1
+  if (aValue.kind === 'raw' && bValue.kind === 'raw') {
+    return aValue.value < bValue.value ? -1 : aValue.value > bValue.value ? 1 : 0
+  }
+  if (aValue.kind === 'display' && bValue.kind === 'display') {
+    return compareStrings(aValue.value, bValue.value)
+  }
+  return 0
+}
+
+const compareByDate = (a: FileNodeInfo, b: FileNodeInfo) => {
+  return compareTimestamps(a.mtime, b.mtime, a.date, b.date) || compareByNameTiebreaker(a, b)
+}
+
+const compareByCreatedDate = (a: FileNodeInfo, b: FileNodeInfo) => {
+  return compareTimestamps(a.ctime, b.ctime, a.created_time, b.created_time) || compareByNameTiebreaker(a, b)
 }
 
 const compareBySize = (a: FileNodeInfo, b: FileNodeInfo) => {

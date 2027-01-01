@@ -9,6 +9,20 @@ interface TreeNode {
   info: FileNodeInfo
 }
 
+// /files and the batch endpoint can differ in is_under_scanned_path. That flag
+// describes scan-root membership, not a file change, so ignore it here.
+const fileInfoForComparison = (info: FileNodeInfo) => ({
+  type: info.type,
+  name: info.name,
+  fullpath: info.fullpath,
+  date: info.date,
+  created_time: info.created_time,
+  mtime: info.mtime,
+  ctime: info.ctime,
+  size: info.size,
+  bytes: info.bytes
+})
+
 export class Walker {
   root: TreeNode
   execQueue: { fn: () => Promise<TreeNode>; info: FileNodeInfo }[] = []
@@ -95,29 +109,34 @@ export class Walker {
   }
 
   /**
-   * 暂不使用batchGetFilesInfo检测所有节点是否过期，然后并行打补丁的方式感觉替换完了后对于发现新的节点处理很麻烦
-   */
-
-  /**
-   * 
+   * 检查所有已加载节点，包括文件；文件时间戳变化不一定改变文件夹时间戳。
+   *
    * @returns 是否过期
    */
   async isExpired () {
-    const Alldirs = [this.root.info]
-    const getDirs = (node: TreeNode) => {
+    const allNodes = [this.root]
+    const collectNodes = (node: TreeNode) => {
       for (const child of node.children) {
+        allNodes.push(child)
         if (child.info.type === 'dir') {
-          Alldirs.push(child.info)
-          getDirs(child)
+          collectNodes(child)
         }
       }
     }
-    getDirs(this.root)
+    collectNodes(this.root)
 
-    const currNodesinfo = await batchGetFilesInfo(Alldirs.map((v) => v.fullpath))
+    let currNodesinfo: Record<string, FileNodeInfo>
+    try {
+      currNodesinfo = await batchGetFilesInfo(allNodes.map((node) => node.info.fullpath))
+    } catch {
+      // A deleted file makes the batch request fail. The walker is stale either
+      // way and must be rebuilt.
+      return true
+    }
 
-    for (const node of Alldirs) {
-      if (!isEqual(node, currNodesinfo[node.fullpath])) {
+    for (const node of allNodes) {
+      const currentInfo = currNodesinfo[node.info.fullpath]
+      if (!currentInfo || !isEqual(fileInfoForComparison(node.info), fileInfoForComparison(currentInfo))) {
         return true
       }
     }
