@@ -8,6 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
 from scripts.iib.db.update_image_data import get_exif_data
 from scripts.iib.tool import parse_generation_parameters, parse_prompt
 
@@ -71,6 +74,61 @@ class TagsWithoutCommaTest(unittest.TestCase):
             res["pos_prompt"], ["masterpiece", "best quality", "1girl", "smile", "long hair", "outdoors"]
         )
         self.assertEqual(res["lora"], [{"name": "add detail", "value": 0.6}])
+
+
+class NetworkNameTest(unittest.TestCase):
+    def test_name_with_any_character(self):
+        names = {
+            "Blame!": "Blame!",
+            "Y'shtola": "Y'shtola",
+            "Choco&Vanilla_v1": "Choco&Vanilla v1",
+            "royal_icing+": "royal icing+",
+            "style@artist#2": "style@artist#2",
+            "manga, greyscale, monochrome": "manga, greyscale, monochrome",
+            "水彩，风格": "水彩，风格",
+            "flat_color (v2)": "flat color v2",
+        }
+        for network in ("lora", "lyco"):
+            for name, tag in names.items():
+                with self.subTest(network=network, name=name):
+                    res = parse_prompt(f"1girl, <{network}:{name}:0.6>, smile")
+                    self.assertEqual(res[network], [{"name": tag, "value": 0.6}])
+                    self.assertEqual(res["pos_prompt"], ["1girl", "smile"])
+
+    def test_more_fields_after_the_name(self):
+        for fields, value in (
+            (":0.8:OUTALL", 0.8),
+            (":0.8:lbw=OUTALL:stop=10", 0.8),
+            (":0.8:1,0,0,0,1,1,1,1,1,1,1,1", 0.8),
+            (":0.8 ", 0.8),
+            (":te=0.5:unet=0.6", 1.0),
+            (":..8", 1.0),
+            ("", 1.0),
+        ):
+            with self.subTest(fields=fields):
+                res = parse_prompt(f"1girl, <lora:add_detail{fields}>, smile")
+                self.assertEqual(res["lora"], [{"name": "add detail", "value": value}])
+                self.assertEqual(res["pos_prompt"], ["1girl", "smile"])
+
+    def test_tags_in_angle_brackets_stay_tags(self):
+        res = parse_prompt("<masterpiece:1.2, realistic, painting>, smile")
+        self.assertEqual(res["pos_prompt"], ["<masterpiece", "realistic", "painting>", "smile"])
+        self.assertEqual(res["lora"] + res["lyco"], [])
+
+    def test_image_with_a_mistyped_weight(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "image.png"
+            pnginfo = PngInfo()
+            pnginfo.add_text(
+                "parameters",
+                "1girl, <lora:add_detail:..8>\nNegative prompt: lowres\n"
+                "Steps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1, Size: 512x768, Model: anything_v5",
+            )
+            Image.new("RGB", (8, 8)).save(path, pnginfo=pnginfo)
+            params = get_exif_data(str(path)).params
+        self.assertEqual(params.pos_prompt, ["1girl"])
+        self.assertEqual(params.extra["lora"], [{"name": "add detail", "value": 1.0}])
+        self.assertEqual(params.meta["Model"], "anything_v5")
 
 
 class VideoTagsTest(unittest.TestCase):
