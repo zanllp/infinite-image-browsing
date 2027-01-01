@@ -2055,12 +2055,14 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
         # extra paths are stored with their symlinks, do not resolve them here
         path = os.path.abspath(extra_path.path)
         conn = DataBase.get_conn()
+        update_extra_paths(conn)
         ExtraPath.remove(
             conn,
             path,
             extra_path.types,
             img_search_dirs=get_img_search_dirs() + kwargs.get("extra_paths_cli", []),
-            all_scanned_paths=mem["all_scanned_paths"],
+            # not the paths access is limited to, they say nothing about what is indexed
+            all_scanned_paths=mem["scan_roots"],
         )
         update_extra_paths(conn)
 

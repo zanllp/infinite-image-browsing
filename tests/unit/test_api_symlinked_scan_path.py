@@ -267,6 +267,42 @@ class RemoveOneUseOfAFolderTest(_LinkedFolderCase):
         with patch(__name__ + "._client", TestClient(app)):
             self.check_kept(self.link, types=("walk",))
 
+    def check_child_kept(self, folder, child):
+        """Only the image outside of the child folder leaves the index with its parent."""
+        path = os.path.join(child, "b.png")
+        self.toggle_tag(path)
+        before = DbImg.get(self.conn, path).id
+
+        self.remove_walk(folder)
+        self.assertEqual(self.indexed(), [path])
+        for rescan in (update_image_data, rebuild_image_index):
+            rescan([child])
+            self.assertEqual(self.indexed(), [path])
+            self.assertEqual(DbImg.get(self.conn, path).id, before)
+            self.assertEqual(self.custom_tags(path), ["picked"])
+
+    def test_child_is_a_scan_root_but_access_is_limited_to_the_parent(self):
+        shutil.copy(self.real_img, os.path.join(self.real, "sub", "b.png"))
+        for folder in (self.real, self.link):
+            with self.subTest(folder=os.path.basename(folder)):
+                child = os.path.join(folder, "sub")
+                with patch.dict(os.environ, IIB_ACCESS_CONTROL_ALLOWED_PATHS=folder):
+                    self.scan(folder, types=("walk",), webui_dir=child)
+                    self.assertEqual(len(self.indexed()), 2)
+                    self.check_child_kept(folder, child)
+            self.tearDown()
+
+    def test_child_was_added_since_the_scan_paths_were_read(self):
+        shutil.copy(self.real_img, os.path.join(self.real, "sub", "b.png"))
+        child = os.path.join(self.link, "sub")
+        self.scan(self.link, types=("walk",))
+        self.toggle_tag(os.path.join(child, "b.png"))
+        r = _client.post(DB_API + "/extra_paths", json={"path": child, "types": ["scanned"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.remove_walk(self.link)
+        self.assertEqual(self.indexed(), [os.path.join(child, "b.png")])
+        self.assertEqual(self.custom_tags(os.path.join(child, "b.png")), ["picked"])
+
     def test_last_use_still_cleans_up(self):
         self.scan(self.link, types=("walk",))
         self.assertEqual(self.indexed(), [self.img])
