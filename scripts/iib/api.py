@@ -12,7 +12,7 @@ import time
 
 from scripts.iib.dir_cover_cache import get_top_4_media_info
 from scripts.iib.tool import (
-    get_created_date_by_stat,
+    get_created_timestamp_by_stat,
     get_video_type,
     human_readable_size,
     is_valid_media_path,
@@ -873,8 +873,10 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                             continue
                         fullpath = os.path.normpath(item.path)
                         name = item.name
-                        date = get_formatted_date(stat.st_mtime)
-                        created_time = get_created_date_by_stat(stat)
+                        mtime = stat.st_mtime
+                        ctime = get_created_timestamp_by_stat(stat)
+                        date = get_formatted_date(mtime)
+                        created_time = get_formatted_date(ctime)
                         if is_file:
                             bytes = stat.st_size
                             size = human_readable_size(bytes)
@@ -882,10 +884,12 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                                 {
                                     "type": "file",
                                     "date": date,
+                                    "mtime": mtime,
                                     "size": size,
                                     "name": name,
                                     "bytes": bytes,
                                     "created_time": created_time,
+                                    "ctime": ctime,
                                     "fullpath": fullpath,
                                     "is_under_scanned_path": is_under_scanned_path,
                                 }
@@ -895,7 +899,9 @@ def infinite_image_browsing_api(app: FastAPI, **kwargs):
                                 {
                                     "type": "dir",
                                     "date": date,
+                                    "mtime": mtime,
                                     "created_time": created_time,
+                                    "ctime": ctime,
                                     "size": "-",
                                     "name": name,
                                     "is_under_scanned_path": is_under_scanned_path,

@@ -461,16 +461,24 @@ def get_created_date(folder_path: str):
 
 is_st_birthtime_available = True
 
-def get_created_date_by_stat(stat: os.stat_result):
+def get_created_timestamp_by_stat(stat: os.stat_result) -> float:
     global is_st_birthtime_available
     try:
         if is_st_birthtime_available:
-            return get_formatted_date(stat.st_birthtime)
+            timestamp = stat.st_birthtime
+            # The old display helper also fell back when formatting failed.
+            # Validate here because callers format the returned raw value next.
+            get_formatted_date(timestamp)
+            return timestamp
         else:
-            return get_formatted_date(stat.st_ctime)
-    except Exception as e:
+            return stat.st_ctime
+    except Exception:
         is_st_birthtime_available = False
-        return get_formatted_date(stat.st_ctime)
+        return stat.st_ctime
+
+
+def get_created_date_by_stat(stat: os.stat_result):
+    return get_formatted_date(get_created_timestamp_by_stat(stat))
     
 def birthtime_sort_key_fn(x):
     stat = x.stat()
@@ -837,19 +845,23 @@ def map_dict_keys(value_dict, map_dict=None):
 
 def get_file_info_by_path(fullpath: str, is_under_scanned_path = True):
     stat = os.stat(fullpath)
-    date = get_formatted_date(stat.st_mtime)
+    mtime = stat.st_mtime
+    ctime = get_created_timestamp_by_stat(stat)
+    date = get_formatted_date(mtime)
     name = os.path.basename(fullpath)
-    created_time = get_created_date_by_stat(stat)
+    created_time = get_formatted_date(ctime)
     if os.path.isfile(fullpath):
         bytes = stat.st_size
         size = human_readable_size(bytes)
         return {
                 "type": "file",
                 "date": date,
+                "mtime": mtime,
                 "size": size,
                 "name": name,
                 "bytes": bytes,
                 "created_time": created_time,
+                "ctime": ctime,
                 "fullpath": fullpath,
                 "is_under_scanned_path": is_under_scanned_path,
             }
@@ -858,7 +870,9 @@ def get_file_info_by_path(fullpath: str, is_under_scanned_path = True):
         return {
             "type": "dir",
             "date": date,
+            "mtime": mtime,
             "created_time": created_time,
+            "ctime": ctime,
             "size": "-",
             "name": name,
             "is_under_scanned_path": is_under_scanned_path,
