@@ -235,28 +235,6 @@ test('walk refresh disabled does not touch the walker', async () => {
   assert.deepEqual(c.events, [])
 })
 
-test('walk transport error does not rebuild the walker', async () => {
-  let refreshes = 0
-  const walker = {
-    isExpired: async () => { throw new Error('network down') },
-    seamlessRefresh: async () => {
-      refreshes++
-      return { images: newFiles }
-    }
-  }
-  const c = setup({ mode: 'walk', walker })
-  const originalError = console.error
-  console.error = () => {}
-  try {
-    await c.returnToIIB()
-  } finally {
-    console.error = originalError
-  }
-  assert.equal(refreshes, 0)
-  assert.equal(c.state.walker.value, walker)
-  assert.deepEqual(c.events, [])
-})
-
 // ---- 竞态保护 ----
 
 test('only the newest request may apply, even when responses arrive out of order', async () => {

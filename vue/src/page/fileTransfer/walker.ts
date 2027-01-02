@@ -7,39 +7,6 @@ import { ref, Ref } from 'vue'
 interface TreeNode {
   children: TreeNode[]
   info: FileNodeInfo
-  loaded: boolean
-}
-
-// /files and the batch endpoint can differ in is_under_scanned_path. That flag
-// describes scan-root membership, not a file change, so ignore it here.
-const fileInfoForComparison = (info: FileNodeInfo) => ({
-  type: info.type,
-  name: info.name,
-  fullpath: info.fullpath,
-  date: info.date,
-  created_time: info.created_time,
-  mtime: info.mtime,
-  ctime: info.ctime,
-  size: info.size,
-  bytes: info.bytes
-})
-
-const collectLoadedDirectories = (node: TreeNode, directories: TreeNode[] = []): TreeNode[] => {
-  if (node.info.type === 'dir' && node.loaded) directories.push(node)
-  for (const child of node.children) {
-    if (child.info.type === 'dir') collectLoadedDirectories(child, directories)
-  }
-  return directories
-}
-
-const hasSameFiles = (node: TreeNode, files: FileNodeInfo[]) => {
-  if (node.children.length !== files.length) return false
-  const currentByPath = new Map(files.map(file => [file.fullpath, file]))
-  return node.children.every(child => {
-    const current = currentByPath.get(child.info.fullpath)
-    if (!current) return false
-    return isEqual(fileInfoForComparison(child.info), fileInfoForComparison(current))
-  })
 }
 
 export class Walker {
@@ -49,7 +16,6 @@ export class Walker {
   constructor(private entryPath: string, private sortMethod = SortMethod.CREATED_TIME_DESC) {
     this.root = {
       children: [],
-      loaded: false,
       info: {
         name: this.entryPath,
         size: '-',
@@ -73,7 +39,6 @@ export class Walker {
 
 
   reset () {
-    this.root.loaded = false
     this.root.children = []
     return this.fetchChildren(this.root)
   }
@@ -104,10 +69,8 @@ export class Walker {
     const { files } = await getTargetFolderFiles(par.info.fullpath)
     par.children = sortFiles(files, this.sortMethod).map((v) => ({
       info: v,
-      children: [],
-      loaded: false
+      children: []
     }))
-    par.loaded = true
     this.execQueue.shift()
     this.execQueue.unshift(
       ...par.children
@@ -132,19 +95,31 @@ export class Walker {
   }
 
   /**
-   * Reload only directories whose contents have already been loaded and compare
-   * their entries, including raw timestamps. Unloaded subdirectories stay lazy.
-   *
-   * @returns whether the loaded tree is out of date
+   * 暂不使用batchGetFilesInfo检测所有节点是否过期，然后并行打补丁的方式感觉替换完了后对于发现新的节点处理很麻烦
+   */
+
+  /**
+   * 
+   * @returns 是否过期
    */
   async isExpired () {
-    const directories = collectLoadedDirectories(this.root)
-    // Check parents before children and stop at the first confirmed difference so
-    // a type change does not cause a request for the old child path. A failed
-    // listing still rejects instead of triggering a rebuild.
-    for (const directory of directories) {
-      const { files } = await getTargetFolderFiles(directory.info.fullpath)
-      if (!hasSameFiles(directory, files)) return true
+    const Alldirs = [this.root.info]
+    const getDirs = (node: TreeNode) => {
+      for (const child of node.children) {
+        if (child.info.type === 'dir') {
+          Alldirs.push(child.info)
+          getDirs(child)
+        }
+      }
+    }
+    getDirs(this.root)
+
+    const currNodesinfo = await batchGetFilesInfo(Alldirs.map((v) => v.fullpath))
+
+    for (const node of Alldirs) {
+      if (!isEqual(node, currNodesinfo[node.fullpath])) {
+        return true
+      }
     }
     return false
   }
